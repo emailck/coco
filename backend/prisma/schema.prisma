@@ -1,0 +1,140 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum SessionStatus {
+  active
+  archived
+}
+
+enum MessageRole {
+  child
+  parent
+  system
+}
+
+enum MessageType {
+  text
+  audio
+  image
+}
+
+enum AssetType {
+  character
+  creature
+  place
+  rule
+  story
+}
+
+model CreativeSession {
+  id        String           @id @default(cuid())
+  userId    String?
+  childId   String
+  title     String?
+  summary   String?
+  configJson Json?
+  status    SessionStatus    @default(active)
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  user           User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+  messages       Message[]
+  generatedItems GeneratedItem[]
+  universeAssets UniverseAsset[]
+
+  @@index([userId, updatedAt])
+}
+
+model Message {
+  id              String          @id @default(cuid())
+  contextId       String
+  role            MessageRole
+  type            MessageType
+  rawText         String?
+  transcript      String?
+  mediaUrl        String?
+  createdAt       DateTime        @default(now())
+
+  context         CreativeSession @relation(fields: [contextId], references: [id], onDelete: Cascade)
+  generatedItems  GeneratedItem[]
+}
+
+model GeneratedItem {
+  id                  String          @id @default(cuid())
+  contextId           String
+  sourceMessageId     String?
+  title               String?
+  sparkSummary        String?
+  seedCardJson        Json?
+  microStory          String?
+  parentQuestionsJson Json?
+  universeHintsJson   Json?
+  createdAt           DateTime        @default(now())
+
+  context       CreativeSession @relation(fields: [contextId], references: [id], onDelete: Cascade)
+  sourceMessage Message?        @relation(fields: [sourceMessageId], references: [id], onDelete: SetNull)
+}
+
+model UniverseAsset {
+  id           String           @id @default(cuid())
+  userId       String?
+  childId      String
+  contextId    String?
+  type         AssetType
+  title        String
+  summary      String?
+  metadataJson Json?
+  createdAt    DateTime         @default(now())
+
+  user         User?            @relation(fields: [userId], references: [id], onDelete: SetNull)
+  context      CreativeSession? @relation(fields: [contextId], references: [id], onDelete: SetNull)
+
+  @@index([userId, childId, createdAt])
+}
+
+model User {
+  id          String        @id @default(cuid())
+  displayName String
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  inviteCodes InviteCode[]
+  sessions    AuthSession[]
+  contexts    CreativeSession[]
+  assets      UniverseAsset[]
+}
+
+model InviteCode {
+  id         String    @id @default(cuid())
+  code       String    @unique
+  note       String?
+  isDisabled Boolean   @default(false)
+  userId     String?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  lastUsedAt DateTime?
+
+  user       User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+}
+
+model AuthSession {
+  id         String    @id @default(cuid())
+  userId     String
+  tokenHash  String    @unique
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  lastUsedAt DateTime  @default(now())
+  revokedAt  DateTime?
+
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, lastUsedAt])
+}

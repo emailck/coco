@@ -1,0 +1,42 @@
+{
+  "name": "backend",
+  "version": "1.0.0",
+  "description": "This project was bootstrapped with Fastify-CLI.",
+  "main": "app.ts",
+  "directories": {
+    "test": "test"
+  },
+  "scripts": {
+    "test": "npm run build:ts && tsc -p test/tsconfig.json && c8 node --test -r ts-node/register \"test/**/*.ts\"",
+    "start": "npm run build:ts && node dist/server.js",
+    "build:ts": "tsc",
+    "watch:ts": "tsc -w",
+    "dev": "npm run build:ts && node dist/server.js",
+    "dev:stable": "scripts\\start_backend_stable.cmd",
+    "stop:stable": "scripts\\stop_backend_stable.cmd",
+    "health": "scripts\\check_backend_health.cmd",
+    "show:local-ip": "node scripts/show_local_ip.js",
+    "sync:mobile-env": "node scripts/sync_mobile_backend_env.js",
+    "create:invite-codes": "node scripts/create_invite_codes.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@fastify/autoload": "^6.0.0",
+    "@fastify/sensible": "^6.0.0",
+    "@prisma/client": "^6.8.2",
+    "fastify": "^5.0.0",
+    "fastify-cli": "^7.4.1",
+    "fastify-plugin": "^5.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.8",
+    "c8": "^10.1.2",
+    "concurrently": "^9.0.0",
+    "fastify-tsconfig": "^3.0.0",
+    "prisma": "^6.8.2",
+    "ts-node": "^10.4.0",
+    "typescript": "~5.9.2"
+  }
+}

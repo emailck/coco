@@ -1,0 +1,49 @@
+# Root workspace
+.cc-connect/
+.debug/
+
+# Env / secrets
+.env
+.env.local
+.env.*.local
+**/.env
+**/.env.local
+**/.env.*.local
+*.pem
+
+# Dependencies
+**/node_modules/
+
+# Build artifacts
+**/.next/
+**/dist/
+**/coverage/
+**/.nyc_output/
+**/build/
+**/out/
+**/.expo/
+**/web-build/
+**/.metro-health-check*
+
+# Runtime / local data
+backend/prisma/dev.db
+backend/dev.db
+backend/uploads/
+backend/.debug/
+coco-app/.debug/
+coco-mobile/dist/
+
+# Generated code
+backend/src/generated/prisma/
+coco-app/next-env.d.ts
+coco-mobile/expo-env.d.ts
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.tsbuildinfo
+*code-workspace
+
+coco-app/data.sqlite

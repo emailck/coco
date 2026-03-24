@@ -1,0 +1,22 @@
+language = "zh"
+
+[log]
+level = "info"
+
+[[projects]]
+name = "coco"
+
+[projects.agent]
+type = "codex"
+
+[projects.agent.options]
+work_dir = "D:/code/coco"
+mode = "suggest"
+
+[[projects.platforms]]
+type = "feishu"
+
+[projects.platforms.options]
+app_id = "cli_a92054e841781cb2"
+app_secret = "9a3zMMN5vhm6r7glC6peKg4Lv6L6U7al"
+allow_from = "*"
