@@ -1,6 +1,6 @@
 import 'server-only';
 import { cookies } from 'next/headers';
-import { AUTH_COOKIE_NAME } from './auth-session';
+import { AUTH_ACCESS_COOKIE_NAME } from './auth-session';
 
 const DEFAULT_BACKEND_URL = 'http://127.0.0.1:3001';
 
@@ -158,18 +158,28 @@ export type ReviseContextResult = {
 export type AuthUser = {
   id: string;
   displayName: string;
+  account: string | null;
 };
 
-export type InviteLoginInput = {
+export type RegisterWithInviteInput = {
   inviteCode: string;
-  displayName?: string;
+  displayName: string;
+  account: string;
+  password: string;
 };
 
-export type InviteLoginResult = {
-  token: string;
-  isNewUser: boolean;
-  inviteCode: string;
+export type LoginInput = {
+  account: string;
+  password: string;
+};
+
+export type AuthResult = {
+  accessToken: string;
+  refreshToken: string;
+  accessTokenExpiresAt: string;
+  refreshTokenExpiresAt: string;
   user: AuthUser;
+  inviteCode?: string;
 };
 
 export class BackendError extends Error {
@@ -207,7 +217,7 @@ async function backendJson<T>(pathname: string, init: RequestInit = {}) {
   }
 
   if (!headers.has('Authorization')) {
-    const token = (await cookies()).get(AUTH_COOKIE_NAME)?.value;
+    const token = (await cookies()).get(AUTH_ACCESS_COOKIE_NAME)?.value;
     if (token) {
       headers.set('Authorization', `Bearer ${token}`);
     }
@@ -229,10 +239,24 @@ async function backendJson<T>(pathname: string, init: RequestInit = {}) {
   return data as T;
 }
 
-export async function inviteLogin(input: InviteLoginInput) {
-  return backendJson<InviteLoginResult>('/auth/invite-login', {
+export async function registerWithInvite(input: RegisterWithInviteInput) {
+  return backendJson<AuthResult>('/auth/register', {
     method: 'POST',
     body: JSON.stringify(input),
+  });
+}
+
+export async function loginWithPassword(input: LoginInput) {
+  return backendJson<AuthResult>('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function refreshAuthTokens(refreshToken: string) {
+  return backendJson<AuthResult>('/auth/refresh', {
+    method: 'POST',
+    body: JSON.stringify({ refreshToken }),
   });
 }
 
@@ -241,11 +265,12 @@ export async function getCurrentUser() {
   return data.user;
 }
 
-export async function logoutSession(token?: string) {
-  const headers = token ? { Authorization: `Bearer ${token}` } : undefined;
+export async function logoutSession(accessToken?: string, refreshToken?: string) {
+  const headers = accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined;
   return backendJson<{ ok: boolean }>('/auth/logout', {
     method: 'POST',
     headers,
+    body: JSON.stringify({ refreshToken }),
   });
 }
 

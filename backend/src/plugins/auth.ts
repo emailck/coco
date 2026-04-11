@@ -6,6 +6,7 @@ import { extractBearerToken, hashToken } from '../lib/auth';
 type AuthenticatedUser = {
   id: string;
   displayName: string;
+  account: string | null;
 };
 
 declare module 'fastify' {
@@ -33,7 +34,10 @@ const authPlugin: FastifyPluginAsync = async (fastify) => {
 
     const session = await prisma.authSession.findFirst({
       where: {
-        tokenHash: hashToken(token),
+        accessTokenHash: hashToken(token),
+        accessTokenExpiresAt: {
+          gt: new Date(),
+        },
         revokedAt: null,
       },
       include: {
@@ -49,6 +53,7 @@ const authPlugin: FastifyPluginAsync = async (fastify) => {
     request.authUser = {
       id: session.user.id,
       displayName: session.user.displayName,
+      account: session.user.account,
     };
     request.authSessionId = session.id;
 

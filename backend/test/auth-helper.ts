@@ -24,23 +24,27 @@ export async function createAuthenticatedUser(fastify: FastifyInstance, options?
     const inviteCode = createdInvite.inviteCodes[0]?.code;
     assert.ok(inviteCode);
 
-    const loginRes = await fastify.inject({
+    const registerRes = await fastify.inject({
       method: 'POST',
-      url: '/auth/invite-login',
+      url: '/auth/register',
       payload: {
         inviteCode,
         displayName: options?.displayName || `tester-${randomUUID().slice(0, 8)}`,
+        account: `tester_${randomUUID().slice(0, 8)}`,
+        password: 'password123',
       },
     });
 
-    assert.equal(loginRes.statusCode, 200);
-    const loginBody = loginRes.json();
-    assert.ok(loginBody.token);
-    assert.ok(loginBody.user?.id);
+    assert.equal(registerRes.statusCode, 200);
+    const registerBody = registerRes.json();
+    assert.ok(registerBody.accessToken);
+    assert.ok(registerBody.refreshToken);
+    assert.ok(registerBody.user?.id);
 
     return {
-      token: loginBody.token as string,
-      user: loginBody.user as { id: string; displayName: string },
+      token: registerBody.accessToken as string,
+      refreshToken: registerBody.refreshToken as string,
+      user: registerBody.user as { id: string; displayName: string; account: string | null },
       inviteCode: inviteCode as string,
     };
   } finally {

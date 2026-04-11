@@ -100,6 +100,8 @@ model UniverseAsset {
 
 model User {
   id          String        @id @default(cuid())
+  account     String?       @unique
+  passwordHash String?
   displayName String
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
@@ -126,15 +128,18 @@ model InviteCode {
 }
 
 model AuthSession {
-  id         String    @id @default(cuid())
-  userId     String
-  tokenHash  String    @unique
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
-  lastUsedAt DateTime  @default(now())
-  revokedAt  DateTime?
+  id                   String    @id @default(cuid())
+  userId               String
+  accessTokenHash      String    @unique
+  refreshTokenHash     String    @unique
+  accessTokenExpiresAt DateTime
+  refreshTokenExpiresAt DateTime
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  lastUsedAt           DateTime  @default(now())
+  revokedAt            DateTime?
 
-  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, lastUsedAt])
 }
