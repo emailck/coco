@@ -1,0 +1,92 @@
+export type ContextSummary = {
+  id: string;
+  childId: string;
+  title: string | null;
+  summary: string | null;
+  status: string;
+  updatedAt: string;
+};
+
+export type ContextMessage = {
+  id: string;
+  role: string;
+  type: string;
+  rawText: string | null;
+  transcript: string | null;
+  mediaUrl: string | null;
+  createdAt: string;
+};
+
+export type GeneratedItem = {
+  id: string;
+  title: string | null;
+  sparkSummary: string | null;
+  microStory: string | null;
+  parentQuestionsJson: string[] | null;
+  universeHintsJson: { likelyAssetType?: string; possibleTags?: string[] } | null;
+};
+
+export type ContextDetail = {
+  session: {
+    id: string;
+    childId: string;
+    title: string | null;
+    summary: string | null;
+    configJson?: { systemPrompt?: string; style?: string; length?: 'short' | 'medium' | 'long' } | null;
+    status: string;
+    createdAt: string;
+    updatedAt: string;
+  };
+  messages: ContextMessage[];
+  generatedItems: GeneratedItem[];
+};
+
+export type UploadAudioResult = {
+  contextId: string;
+  transcript: string | null;
+  transcriptionStatus: 'success' | 'unavailable';
+  transcriptionProvider: 'local' | 'openai' | null;
+  storyStatus: 'generated' | 'skipped';
+  storyProvider: 'openai' | 'fallback' | null;
+  intent: 'continue' | 'adjust';
+};
+
+export type ReviseResult = {
+  generatedId: string;
+  storyProvider: 'openai' | 'fallback' | null;
+  revisionApplied: boolean;
+};
+
+export type AuthUser = { id: string; displayName: string; account: string | null };
+
+export type AuthResult = {
+  accessToken: string;
+  refreshToken: string;
+  accessTokenExpiresAt: string;
+  refreshTokenExpiresAt: string;
+  user: AuthUser;
+  inviteCode?: string;
+};
+
+export type BannerTone = 'info' | 'success' | 'warning' | 'error';
+export type BannerState = { tone: BannerTone; message: string } | null;
+export type WorkspaceScreen = 'capture' | 'library' | 'detail';
+export type ComposerMode = 'continue' | 'adjust';
+export type AuthMode = 'register' | 'login';
+export type AudioIntent = 'continue' | 'adjust';
+
+export type PendingAudioRetry = {
+  filename: string;
+  contentBase64: string;
+  childId: string;
+  contextId?: string;
+  intent: AudioIntent;
+};
+
+export type RecordingTarget = {
+  contextId?: string;
+  childId: string;
+  intent: AudioIntent;
+  title: string;
+  bannerMessage: string;
+};
