@@ -26,35 +26,95 @@
 
 ---
 
-## 1.5 邀请码登录
+## 1.5 标准登录
 
-### POST /auth/invite-login
+### POST /auth/register
 
 #### 作用
-第一版统一用邀请码完成注册与登录。
+用邀请码完成首登注册，并建立账号密码。
 
 #### 请求体
 ```json
 {
   "inviteCode": "ABCD2345",
-  "displayName": "可可妈妈"
+  "displayName": "可可妈妈",
+  "account": "keke-mama",
+  "password": "password123"
 }
 ```
 
 #### 当前行为
-- 如果邀请码尚未绑定用户，则要求 `displayName`，并创建新用户
-- 如果邀请码已经绑定用户，则直接登录该用户
-- 返回 bearer token
+- 邀请码必须有效且尚未绑定用户
+- `account` 在系统内唯一
+- 注册成功后立即签发 `accessToken + refreshToken`
 
 #### 返回示例
 ```json
 {
-  "token": "token_xxx",
-  "isNewUser": true,
+  "accessToken": "access_xxx",
+  "refreshToken": "refresh_xxx",
+  "accessTokenExpiresAt": "2026-03-25T00:00:00.000Z",
+  "refreshTokenExpiresAt": "2026-04-23T00:00:00.000Z",
   "inviteCode": "ABCD2345",
   "user": {
     "id": "user_xxx",
-    "displayName": "可可妈妈"
+    "displayName": "可可妈妈",
+    "account": "keke-mama"
+  }
+}
+```
+
+### POST /auth/login
+
+#### 作用
+使用账号密码登录。
+
+#### 请求体
+```json
+{
+  "account": "keke-mama",
+  "password": "password123"
+}
+```
+
+#### 返回示例
+```json
+{
+  "accessToken": "access_xxx",
+  "refreshToken": "refresh_xxx",
+  "accessTokenExpiresAt": "2026-03-25T00:00:00.000Z",
+  "refreshTokenExpiresAt": "2026-04-23T00:00:00.000Z",
+  "user": {
+    "id": "user_xxx",
+    "displayName": "可可妈妈",
+    "account": "keke-mama"
+  }
+}
+```
+
+### POST /auth/refresh
+
+#### 作用
+使用 refresh token 刷新登录态，并轮换 token 对。
+
+#### 请求体
+```json
+{
+  "refreshToken": "refresh_xxx"
+}
+```
+
+#### 返回示例
+```json
+{
+  "accessToken": "access_new_xxx",
+  "refreshToken": "refresh_new_xxx",
+  "accessTokenExpiresAt": "2026-03-25T12:00:00.000Z",
+  "refreshTokenExpiresAt": "2026-04-23T12:00:00.000Z",
+  "user": {
+    "id": "user_xxx",
+    "displayName": "可可妈妈",
+    "account": "keke-mama"
   }
 }
 ```
@@ -62,21 +122,39 @@
 ### GET /auth/me
 
 #### 作用
-读取当前 session 对应的用户信息。
+读取当前 access token 对应的用户信息。
 
 #### 请求头
 ```text
-Authorization: Bearer <token>
+Authorization: Bearer <accessToken>
 ```
 
 ### POST /auth/logout
 
 #### 作用
-吊销当前 session。
+吊销当前 session。支持用 access token 或 refresh token 定位当前会话。
 
-#### 请求头
+#### 请求头（可选）
 ```text
-Authorization: Bearer <token>
+Authorization: Bearer <accessToken>
+```
+
+#### 请求体（可选）
+```json
+{
+  "refreshToken": "refresh_xxx"
+}
+```
+
+### POST /auth/invite-login
+
+#### 当前状态
+已废弃，当前返回：
+
+```json
+{
+  "error": "invite_login_deprecated"
+}
 ```
 
 ---

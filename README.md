@@ -46,7 +46,7 @@
 
 已完成：
 - 独立后端第一阶段主链开发
-- 邀请码登录第一版
+- 标准登录改造：邀请码注册准入 + 账号密码登录 + refresh token
 - 后端多用户数据隔离第一版
 - `/` 斜杠指令第一版
 - 结果页“用语音调整这次结果”第一版
@@ -74,3 +74,4 @@
 当前新增工具：
 - `backend/npm run show:local-ip`
 - `backend/npm run sync:mobile-env`
+- `coco-app/npm run smoke:auth`
