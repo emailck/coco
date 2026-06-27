@@ -73,6 +73,18 @@ npm start
 - 录音续写
 - 上传失败后的直接重试
 
+
+## Android 真机安装包
+
+如果需要“安装后不依赖 Metro、能正常打开使用”的包，不要安装普通 debug/dev APK。使用：
+
+```powershell
+npm run android:build-installable
+npm run android:install-installable
+```
+
+详细坑点和排障记录见 `ANDROID_BUILD_NOTES.md`。
+
 ## 当前说明
 
 - 当前默认使用更轻量的录音预设，优先保证上传稳定

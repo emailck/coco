@@ -1,6 +1,6 @@
-import { useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
-import { formatDateLabel, getPreviewText, getRoleLabel } from '../lib/mobile-format';
+import { useEffect, useRef, useState } from 'react';
+import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { formatDateLabel, getPreviewText, getRoleLabel, normalizeChineseText } from '../lib/mobile-format';
 import { STORY_STYLE_OPTIONS } from '../lib/story-style';
 import { styles } from '../styles/mobileStyles';
 import type { AuthUser, ComposerMode, ContextDetail, ContextSummary, GeneratedItem, StoryStylePreference } from '../types';
@@ -17,8 +17,12 @@ export function CaptureScreen({
   recordingDurationMillis,
   detail,
   latestGenerated,
+  pendingThought,
+  pendingVoice,
   ttsStatusByGeneratedId,
   onReplayTts,
+  onReplayPendingVoice,
+  onNewConversation,
   selectedSummary,
   onCreateText,
   onGoDetail,
@@ -38,8 +42,12 @@ export function CaptureScreen({
   recordingDurationMillis: number;
   detail: ContextDetail | null;
   latestGenerated: GeneratedItem | null;
+  pendingThought: { text: string; startedAt: number } | null;
+  pendingVoice: { uri: string; startedAt: number; intent: 'continue' | 'adjust' } | null;
   ttsStatusByGeneratedId: Record<string, 'idle' | 'loading' | 'ready' | 'error'>;
   onReplayTts: (item: GeneratedItem) => void;
+  onReplayPendingVoice: (uri: string) => void;
+  onNewConversation: () => void;
   selectedSummary: ContextSummary | null;
   onCreateText: () => void;
   onGoDetail: () => void;
@@ -55,16 +63,33 @@ export function CaptureScreen({
   void onGoDetail;
 
   const [inputMode, setInputMode] = useState<'voice' | 'text'>('voice');
+  const messageScrollRef = useRef<ScrollView | null>(null);
   const waveformHeights = [8, 14, 20, 28, 36, 24, 16, 30, 42, 34, 22, 15, 27, 38, 26, 18, 12, 8];
   const waveformOffset = Math.floor(recordingDurationMillis / 160);
+  const messageCount = detail?.messages.length ?? 0;
+  const generatedCount = detail?.generatedItems.length ?? 0;
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      messageScrollRef.current?.scrollToEnd({ animated: true });
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [messageCount, generatedCount, pendingThought?.startedAt, pendingVoice?.startedAt, isUploadingAudio]);
 
   return (
     <View style={styles.chatCapture}>
-      <ChatTranscript detail={detail} latestGenerated={latestGenerated} ttsStatusByGeneratedId={ttsStatusByGeneratedId} onReplayTts={onReplayTts} />
-      <View style={styles.chatSpace} />
+      <ScrollView
+        ref={messageScrollRef}
+        style={styles.chatMessageScroll}
+        contentContainerStyle={styles.chatMessageContent}
+        keyboardShouldPersistTaps="handled"
+        onContentSizeChange={() => messageScrollRef.current?.scrollToEnd({ animated: true })}
+      >
+        <ChatTranscript detail={detail} latestGenerated={latestGenerated} pendingThought={pendingThought} pendingVoice={pendingVoice} ttsStatusByGeneratedId={ttsStatusByGeneratedId} onReplayTts={onReplayTts} onReplayPendingVoice={onReplayPendingVoice} />
+      </ScrollView>
       {isRecording || isUploadingAudio ? (
         <View style={styles.recordingComposer}>
-          <Pressable style={styles.composerRoundButton} onPress={() => setInputMode('text')}>
+          <Pressable style={styles.composerRoundButton} onPress={onNewConversation}>
             <Text style={styles.composerRoundButtonText}>＋</Text>
           </Pressable>
           <View style={styles.recordingWaveform}>
@@ -88,20 +113,19 @@ export function CaptureScreen({
         </View>
       ) : inputMode === 'voice' ? (
         <View style={styles.voiceDock}>
-          <Text style={styles.voiceHint}>点击开始语音输入</Text>
           <View style={styles.voiceComposer}>
-            <Pressable style={styles.composerRoundButton} onPress={() => setInputMode('text')}>
+            <Pressable style={[styles.composerRoundButton, styles.composerLeftSlot]} onPress={onNewConversation}>
               <Text style={styles.composerRoundButtonText}>＋</Text>
             </Pressable>
             <Pressable style={styles.voicePrimaryButton} onPress={canContinueRecording ? onStartContinueRecording : onStartCreateRecording}>
-              <View style={styles.voiceBars}>
-                <View style={[styles.voiceBar, styles.voiceBarShort]} />
-                <View style={[styles.voiceBar, styles.voiceBarTall]} />
-                <View style={[styles.voiceBar, styles.voiceBarMid]} />
-                <View style={[styles.voiceBar, styles.voiceBarTall]} />
+              <View style={styles.microphoneIcon}>
+                <View style={styles.microphoneHead} />
+                <View style={styles.microphoneArc} />
+                <View style={styles.microphoneStem} />
+                <View style={styles.microphoneBase} />
               </View>
             </Pressable>
-            <Pressable style={styles.composerRoundButton} onPress={() => setInputMode('text')}>
+            <Pressable style={[styles.voiceTextButton, styles.composerRightSlot]} onPress={() => setInputMode('text')}>
               <Text style={styles.composerTextToggle}>文字</Text>
             </Pressable>
           </View>
@@ -109,7 +133,7 @@ export function CaptureScreen({
       ) : (
         <View style={styles.textDock}>
           <View style={styles.chatComposer}>
-            <Pressable style={styles.composerRoundButton} onPress={() => setInputMode('voice')}>
+            <Pressable style={styles.composerRoundButton} onPress={onNewConversation}>
               <Text style={styles.composerRoundButtonText}>＋</Text>
             </Pressable>
             <TextInput
@@ -122,10 +146,11 @@ export function CaptureScreen({
               placeholderTextColor="#8f8f8f"
             />
             <Pressable style={styles.composerVoiceToggle} onPress={() => setInputMode('voice')}>
-              <View style={styles.miniVoiceBars}>
-                <View style={[styles.miniVoiceBar, styles.miniVoiceBarShort]} />
-                <View style={[styles.miniVoiceBar, styles.miniVoiceBarTall]} />
-                <View style={[styles.miniVoiceBar, styles.miniVoiceBarMid]} />
+              <View style={styles.microphoneIconSmall}>
+                <View style={styles.microphoneHeadSmall} />
+                <View style={styles.microphoneArcSmall} />
+                <View style={styles.microphoneStemSmall} />
+                <View style={styles.microphoneBaseSmall} />
               </View>
             </Pressable>
             <Pressable style={[styles.composerSendButton, isSubmittingText ? styles.buttonDisabled : null]} onPress={onCreateText}>
@@ -142,44 +167,107 @@ export function CaptureScreen({
 function ChatTranscript({
   detail,
   latestGenerated,
+  pendingThought,
+  pendingVoice,
   ttsStatusByGeneratedId,
   onReplayTts,
+  onReplayPendingVoice,
 }: {
   detail: ContextDetail | null;
   latestGenerated: GeneratedItem | null;
+  pendingThought: { text: string; startedAt: number } | null;
+  pendingVoice: { uri: string; startedAt: number; intent: 'continue' | 'adjust' } | null;
   ttsStatusByGeneratedId: Record<string, 'idle' | 'loading' | 'ready' | 'error'>;
   onReplayTts: (item: GeneratedItem) => void;
+  onReplayPendingVoice: (uri: string) => void;
 }) {
-  if (!detail) return null;
+  const [thinkingFrame, setThinkingFrame] = useState(0);
+
+  useEffect(() => {
+    if (!pendingThought) return;
+    const timer = setInterval(() => setThinkingFrame((value) => (value + 1) % 4), 420);
+    return () => clearInterval(timer);
+  }, [pendingThought]);
+
+  const thinkingDots = '.'.repeat(thinkingFrame || 1);
+  const currentDetail = detail;
+
+  const generatedByMessageId = new Map<string, GeneratedItem[]>();
+  const orphanGeneratedItems: GeneratedItem[] = [];
+
+  for (const item of currentDetail?.generatedItems || []) {
+    if (item.sourceMessageId) {
+      const current = generatedByMessageId.get(item.sourceMessageId) || [];
+      current.push(item);
+      generatedByMessageId.set(item.sourceMessageId, current);
+    } else {
+      orphanGeneratedItems.push(item);
+    }
+  }
+
+  function renderGeneratedItem(item: GeneratedItem) {
+    return (
+      <View key={item.id} style={styles.chatRowAssistant}>
+        <View style={styles.chatResultBlock}>
+          <Text style={styles.chatResultTitle}>{normalizeChineseText(item.title || currentDetail?.session.title || '新的结果')}</Text>
+          <Text style={styles.chatResultText}>{normalizeChineseText(item.microStory || item.sparkSummary || '已经生成新的内容。')}</Text>
+          {(item.parentQuestionsJson || []).slice(0, 2).map((question) => (
+            <Text key={question} style={styles.chatResultQuestion}>{normalizeChineseText(question)}</Text>
+          ))}
+          <Pressable style={styles.chatReplayButton} onPress={() => onReplayTts(item)}>
+            <Text style={styles.chatReplayButtonText}>
+              {ttsStatusByGeneratedId[item.id] === 'loading'
+                ? '正在生成语音…'
+                : ttsStatusByGeneratedId[item.id] === 'error'
+                  ? '重试语音'
+                  : latestGenerated?.id === item.id
+                    ? '↻ 重播最新'
+                    : '↻ 重播这一段'}
+            </Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.chatThread}>
-      {detail.messages.slice(-6).map((message) => (
+      {(currentDetail?.messages || []).slice(-8).flatMap((message) => [
         <View key={message.id} style={message.role === 'child' ? styles.chatRowUser : styles.chatRowAssistant}>
           <View style={message.role === 'child' ? styles.chatBubbleUser : styles.chatBubbleAssistant}>
             <Text style={message.role === 'child' ? styles.chatBubbleUserText : styles.chatBubbleAssistantText}>{getPreviewText(message)}</Text>
           </View>
-        </View>
-      ))}
-      {latestGenerated ? (
-        <View style={styles.chatRowAssistant}>
-          <View style={styles.chatResultBlock}>
-            <Text style={styles.chatResultTitle}>{latestGenerated.title || detail.session.title || '新的结果'}</Text>
-            <Text style={styles.chatResultText}>{latestGenerated.microStory || latestGenerated.sparkSummary || '已经生成新的内容。'}</Text>
-            {(latestGenerated.parentQuestionsJson || []).slice(0, 2).map((question) => (
-              <Text key={question} style={styles.chatResultQuestion}>{question}</Text>
-            ))}
-            <Pressable style={styles.chatReplayButton} onPress={() => onReplayTts(latestGenerated)}>
-              <Text style={styles.chatReplayButtonText}>
-                {ttsStatusByGeneratedId[latestGenerated.id] === 'loading'
-                  ? '正在生成语音…'
-                  : ttsStatusByGeneratedId[latestGenerated.id] === 'error'
-                    ? '重试语音'
-                    : '↻ 重播'}
-              </Text>
-            </Pressable>
+        </View>,
+        ...(generatedByMessageId.get(message.id) || []).map(renderGeneratedItem),
+      ])}
+      {orphanGeneratedItems.map(renderGeneratedItem)}
+      {pendingThought ? (
+        <>
+          <View key={`pending-user-${pendingThought.startedAt}`} style={styles.chatRowUser}>
+            {pendingVoice ? (
+              <Pressable style={styles.voiceMessageBubble} onPress={() => onReplayPendingVoice(pendingVoice.uri)}>
+                <Text style={styles.voiceMessageIcon}>▶</Text>
+                <View style={styles.voiceMessageBars}>
+                  <View style={[styles.voiceMessageBar, styles.voiceMessageBarShort]} />
+                  <View style={[styles.voiceMessageBar, styles.voiceMessageBarTall]} />
+                  <View style={[styles.voiceMessageBar, styles.voiceMessageBarMid]} />
+                  <View style={[styles.voiceMessageBar, styles.voiceMessageBarTall]} />
+                </View>
+                <Text style={styles.voiceMessageText}>语音</Text>
+              </Pressable>
+            ) : (
+              <View style={styles.chatBubbleUser}>
+                <Text style={styles.chatBubbleUserText}>{pendingThought.text}</Text>
+              </View>
+            )}
           </View>
-        </View>
+          <View key={`pending-thinking-${pendingThought.startedAt}`} style={styles.chatRowAssistant}>
+            <View style={styles.thinkingBubble}>
+              <View style={styles.thinkingDot} />
+              <Text style={styles.thinkingText}>{pendingVoice ? 'coco 正在听和思考' : 'coco 正在思考'}{thinkingDots}</Text>
+            </View>
+          </View>
+        </>
       ) : null}
     </View>
   );

@@ -155,8 +155,8 @@ const contextsRoute: FastifyPluginAsync = async (fastify) => {
             orderBy: { createdAt: 'asc' },
           },
           generatedItems: {
-            orderBy: { createdAt: 'desc' },
-        },
+            orderBy: { createdAt: 'asc' },
+          },
         },
       });
 

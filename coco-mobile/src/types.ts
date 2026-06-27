@@ -19,11 +19,14 @@ export type ContextMessage = {
 
 export type GeneratedItem = {
   id: string;
+  contextId?: string;
+  sourceMessageId: string | null;
   title: string | null;
   sparkSummary: string | null;
   microStory: string | null;
   parentQuestionsJson: string[] | null;
   universeHintsJson: { likelyAssetType?: string; possibleTags?: string[] } | null;
+  createdAt: string;
 };
 
 export type ContextDetail = {

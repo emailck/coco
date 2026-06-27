@@ -40,3 +40,9 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+# Local Gradle dependency mirrors/cache for slow or proxied networks
+.gradle-local-artifacts/
+.gradle-local-maven/
+
+# local UI verification screenshots
+screen-*.png

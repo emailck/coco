@@ -1,8 +1,9 @@
-import { createAudioPlayer, RecordingPresets, useAudioRecorder, useAudioRecorderState } from 'expo-audio';
+import { createAudioPlayer, RecordingPresets, setAudioModeAsync, useAudioRecorder, useAudioRecorderState } from 'expo-audio';
 import { StatusBar } from 'expo-status-bar';
 import { cacheDirectory, EncodingType, writeAsStringAsync } from 'expo-file-system/legacy';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, SafeAreaView, ScrollView, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { AuthForm, Banner, ConnectionCard, HeroCard, RecordingPanel } from './src/components/mobile-ui';
 import { CaptureScreen, DetailScreen, LibraryScreen, SettingsScreen } from './src/components/workspace-screens';
 import { useAuthSession } from './src/hooks/useAuthSession';
@@ -31,7 +32,15 @@ import type {
 } from './src/types';
 
 export default function App() {
-  const recorder = useAudioRecorder(RecordingPresets.LOW_QUALITY);
+  return (
+    <SafeAreaProvider>
+      <AppContent />
+    </SafeAreaProvider>
+  );
+}
+
+function AppContent() {
+  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const recorderState = useAudioRecorderState(recorder);
   const envBackendUrl = useMemo(() => (typeof process !== 'undefined' && process.env.EXPO_PUBLIC_COCO_BACKEND_URL ? process.env.EXPO_PUBLIC_COCO_BACKEND_URL : DEFAULT_BACKEND_URL), []);
 
@@ -43,6 +52,8 @@ export default function App() {
   const [continueText, setContinueText] = useState('');
   const [adjustText, setAdjustText] = useState('');
   const [isSubmittingText, setIsSubmittingText] = useState(false);
+  const [pendingThought, setPendingThought] = useState<{ text: string; startedAt: number } | null>(null);
+  const [pendingVoice, setPendingVoice] = useState<{ uri: string; startedAt: number; intent: AudioIntent } | null>(null);
   const [isAdjustingText, setIsAdjustingText] = useState(false);
   const [isUploadingAudio, setIsUploadingAudio] = useState(false);
   const [recordingTarget, setRecordingTarget] = useState<RecordingTarget | null>(null);
@@ -68,6 +79,8 @@ export default function App() {
     setAdjustText('');
     setNewIdea('');
     pendingAutoplayGeneratedIdRef.current = null;
+    setPendingThought(null);
+    setPendingVoice(null);
   }, []);
 
   const auth = useAuthSession({
@@ -165,21 +178,36 @@ export default function App() {
     void restoreStoryStylePreference();
   }, []);
 
-  const latestGenerated = detail?.generatedItems?.[0] ?? null;
+  const latestGenerated = detail?.generatedItems?.[detail.generatedItems.length - 1] ?? null;
   const selectedSummary = selectedContextId ? contexts.find((item) => item.id === selectedContextId) ?? null : null;
 
 
   function getGeneratedSpeechText(item: GeneratedItem) {
-    return [item.title, item.microStory || item.sparkSummary, ...(item.parentQuestionsJson || []).slice(0, 1)]
+    const questions = (item.parentQuestionsJson || []).slice(0, 2).map((question, index) => `问题${index + 1}：${question}`);
+    return [item.title ? `标题：${item.title}` : null, item.microStory || item.sparkSummary, ...questions]
       .filter(Boolean)
       .join('。');
   }
 
   async function playAudioUri(uri: string) {
-    const player = audioPlayerRef.current ?? createAudioPlayer(null);
+    await setAudioModeAsync({
+      allowsRecording: false,
+      playsInSilentMode: true,
+      interruptionMode: 'duckOthers',
+      shouldPlayInBackground: false,
+    });
+    const player = audioPlayerRef.current ?? createAudioPlayer(null, { keepAudioSessionActive: true });
     audioPlayerRef.current = player;
     player.replace({ uri });
     player.play();
+  }
+
+  async function playPendingVoice(uri: string) {
+    try {
+      await playAudioUri(uri);
+    } catch (error) {
+      setBanner({ tone: 'warning', message: `语音播放失败：${error instanceof Error ? error.message : 'unknown_error'}` });
+    }
   }
 
   async function speakGeneratedItem(item: GeneratedItem, autoplay = false) {
@@ -219,9 +247,8 @@ export default function App() {
       await playAudioUri(uri);
     } catch (error) {
       setTtsStatusByGeneratedId((prev) => ({ ...prev, [item.id]: 'error' }));
-      if (!autoplay) {
-        setBanner({ tone: 'warning', message: `语音输出暂不可用：${error instanceof Error ? error.message : 'unknown_error'}` });
-      }
+      const message = `语音输出暂不可用：${error instanceof Error ? error.message : 'unknown_error'}`;
+      setBanner({ tone: autoplay ? 'info' : 'warning', message });
     }
   }
 
@@ -239,13 +266,14 @@ export default function App() {
     if (!text) return void setBanner({ tone: 'warning', message: '先输入一句话，或直接点击中间按钮录音。' });
     const style = getStoryStylePromptValue(storyStylePreference);
     setIsSubmittingText(true);
+    setPendingThought({ text, startedAt: Date.now() });
+    setNewIdea('');
     try {
       if (selectedContextId) {
         const appended = await authorizedJson<{ generatedId: string | null; storyProvider?: string | null; commandApplied?: boolean; commandMessage?: string | null }>(
           `/contexts/${encodeURIComponent(selectedContextId)}/messages`,
           { method: 'POST', body: JSON.stringify({ role: 'child', type: 'text', text, style }) },
         );
-        setNewIdea('');
         setPendingAudioRetry(null);
         pendingAutoplayGeneratedIdRef.current = appended.commandApplied ? null : appended.generatedId;
         await refreshAfterMutation(
@@ -260,7 +288,6 @@ export default function App() {
         '/contexts',
         { method: 'POST', body: JSON.stringify({ childId: childName.trim() || '可可', text, style }) },
       );
-      setNewIdea('');
       setPendingAudioRetry(null);
       pendingAutoplayGeneratedIdRef.current = created.commandApplied ? null : created.generatedId;
       await refreshAfterMutation(
@@ -270,8 +297,10 @@ export default function App() {
       );
     } catch (error) {
       if (error instanceof Error && error.message === 'unauthorized') return;
+      setNewIdea(text);
       setBanner({ tone: 'error', message: `发送失败：${error instanceof Error ? error.message : 'unknown_error'}` });
     } finally {
+      setPendingThought(null);
       setIsSubmittingText(false);
     }
   }
@@ -391,6 +420,10 @@ export default function App() {
       onGenerated: (generatedId) => {
         pendingAutoplayGeneratedIdRef.current = generatedId;
       },
+      onUploaded: () => {
+        setPendingVoice(null);
+        setPendingThought(null);
+      },
       refreshAfterMutation,
       setPendingAudioRetry,
       setBanner,
@@ -403,6 +436,13 @@ export default function App() {
       recordingTarget,
       defaultChildName: childName,
       uploadAudioPayload,
+      onRecordingReady: (recording) => {
+        setPendingVoice(recording);
+        setPendingThought({
+          text: recording.intent === 'adjust' ? '语音调整已发送' : '语音已发送',
+          startedAt: recording.startedAt,
+        });
+      },
       setIsUploadingAudio,
       setRecordingTarget,
       setBanner,
@@ -469,11 +509,126 @@ export default function App() {
   const currentContinueTarget = continueTarget();
   const currentAdjustTarget = adjustTarget();
 
+
+  function renderAppHeader() {
+    if (!authUser || workspaceScreen === 'settings') return null;
+
+    return (
+      <View style={styles.appHeaderFixed}>
+        <Pressable style={styles.headerIconButton} onPress={() => { setBanner(null); setIsDrawerOpen(true); }}>
+          <View style={styles.menuIconThin}>
+            <View style={styles.menuIconThinLine} />
+            <View style={styles.menuIconThinLine} />
+            <View style={styles.menuIconThinLine} />
+          </View>
+        </Pressable>
+        <Pressable style={styles.headerTitleButton} onPress={() => setWorkspaceScreen('capture')}>
+          <Text style={styles.headerTitle}>coco</Text>
+        </Pressable>
+        <View style={styles.headerActions}>
+          <Pressable style={styles.headerIconButton} onPress={() => setWorkspaceScreen('detail')}>
+            <Text style={styles.headerIconText}>↗</Text>
+          </Pressable>
+          <Pressable style={styles.headerIconButton} onPress={() => setWorkspaceScreen('settings')}>
+            <Text style={styles.headerIconText}>⋯</Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
+
+  function renderCaptureScreen() {
+    return (
+      <CaptureScreen
+        childName={childName}
+        onChangeChildName={setChildName}
+        newIdea={newIdea}
+        onChangeNewIdea={setNewIdea}
+        isSubmittingText={isSubmittingText}
+        isRecording={recorderState.isRecording}
+        isUploadingAudio={isUploadingAudio}
+        recordingDurationMillis={recorderState.durationMillis}
+        detail={detail}
+        latestGenerated={latestGenerated}
+        pendingThought={pendingThought}
+        pendingVoice={pendingVoice}
+        ttsStatusByGeneratedId={ttsStatusByGeneratedId}
+        onReplayTts={(item) => void speakGeneratedItem(item)}
+        onReplayPendingVoice={(uri) => void playPendingVoice(uri)}
+        onNewConversation={() => {
+          setBanner(null);
+          clearCurrentContext();
+          setNewIdea('');
+          setPendingThought(null);
+          setPendingVoice(null);
+          pendingAutoplayGeneratedIdRef.current = null;
+          setWorkspaceScreen('capture');
+        }}
+        selectedSummary={selectedSummary}
+        onCreateText={() => void handleCreateText()}
+        onGoDetail={() => setWorkspaceScreen('detail')}
+        canContinueRecording={Boolean(currentContinueTarget)}
+        onStartCreateRecording={() => void startRecording(createTarget())}
+        onStartContinueRecording={() => currentContinueTarget ? void startRecording(currentContinueTarget) : undefined}
+        onStopRecording={() => void stopAndUploadRecording()}
+        onCancelRecording={() => void cancelRecording()}
+      />
+    );
+  }
+
+  function renderDrawer() {
+    if (!authUser || !isDrawerOpen) return null;
+
+    return (
+      <View style={styles.drawerOverlay}>
+        <View style={styles.drawerPanel}>
+          <Text style={styles.drawerBrand}>coco</Text>
+          <Pressable style={styles.drawerAction} onPress={() => { setBanner(null); setWorkspaceScreen('capture'); clearCurrentContext(); setNewIdea(''); setIsDrawerOpen(false); }}>
+            <Text style={styles.drawerActionIcon}>✎</Text><Text style={styles.drawerActionText}>发起新对话</Text>
+          </Pressable>
+          <Pressable style={styles.drawerAction} onPress={() => { setBanner(null); setWorkspaceScreen('library'); setIsDrawerOpen(false); }}>
+            <Text style={styles.drawerActionIcon}>⌕</Text><Text style={styles.drawerActionText}>搜索对话内容</Text>
+          </Pressable>
+          <Pressable style={styles.drawerAction} onPress={() => { setBanner(null); setWorkspaceScreen('library'); setIsDrawerOpen(false); }}>
+            <Text style={styles.drawerActionIcon}>⌘</Text><Text style={styles.drawerActionText}>内容库</Text>
+          </Pressable>
+          <Text style={styles.drawerSectionTitle}>笔记本</Text>
+          <Pressable style={styles.drawerAction} onPress={() => { setBanner(null); setWorkspaceScreen('capture'); clearCurrentContext(); setNewIdea(''); setIsDrawerOpen(false); }}>
+            <Text style={styles.drawerActionIcon}>＋</Text><Text style={styles.drawerActionText}>新建笔记本</Text>
+          </Pressable>
+          <Text style={styles.drawerSectionTitle}>最近</Text>
+          {contexts.slice(0, 3).map((item, index) => (
+            <Pressable
+              key={item.id}
+              style={[styles.drawerRecentItem, index === 0 ? styles.drawerRecentItemActive : null]}
+              onPress={() => void loadContextDetail(item.id).then((loaded) => { setBanner(null); if (loaded) setWorkspaceScreen('capture'); setIsDrawerOpen(false); })}
+            >
+              <Text style={styles.drawerRecentText} numberOfLines={1}>{item.title || '未命名创作'}</Text>
+            </Pressable>
+          ))}
+          <View style={styles.drawerFooter}>
+            <View style={styles.drawerAvatar}><Text style={styles.drawerAvatarText}>{(authUser.displayName || 'c').slice(0, 1).toLowerCase()}</Text></View>
+            <Text style={styles.drawerUserName} numberOfLines={1}>{authUser.displayName}</Text>
+            <Pressable style={styles.drawerGear} onPress={() => { setBanner(null); setWorkspaceScreen('settings'); setIsDrawerOpen(false); }}><Text style={styles.drawerGearText}>⚙</Text></Pressable>
+          </View>
+        </View>
+        <Pressable style={styles.drawerScrim} onPress={() => { setBanner(null); setIsDrawerOpen(false); }} />
+      </View>
+    );
+  }
+
   return (
     <SafeAreaView style={[styles.safeArea, !isRestoringSession && !authUser ? styles.safeAreaAuth : null]}>
       <StatusBar style="dark" />
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={[styles.safeArea, !isRestoringSession && !authUser ? styles.safeAreaAuth : null]}>
-        <ScrollView key={workspaceScreen} contentContainerStyle={[styles.scrollContent, !isRestoringSession && !authUser ? styles.scrollContentAuth : null]}>
+        {renderAppHeader()}
+        {authUser && workspaceScreen === 'capture' ? (
+          <View style={styles.captureScreenShell}>
+            {banner && !isDrawerOpen ? <Banner banner={banner} /> : null}
+            {renderCaptureScreen()}
+          </View>
+        ) : (
+        <ScrollView key={workspaceScreen} contentContainerStyle={[styles.scrollContent, authUser && workspaceScreen !== 'settings' ? styles.scrollContentWithFixedHeader : null, !isRestoringSession && !authUser ? styles.scrollContentAuth : null]}>
           {isRestoringSession ? (
             <>
               <Banner banner={banner} />
@@ -484,24 +639,6 @@ export default function App() {
             </>
           ) : authUser ? (
             <>
-              {workspaceScreen !== 'settings' ? (
-                <View style={styles.appHeader}>
-                  <Pressable style={styles.headerIconButton} onPress={() => { setBanner(null); setIsDrawerOpen(true); }}>
-                    <Text style={styles.headerIconText}>☰</Text>
-                  </Pressable>
-                  <Pressable style={styles.headerTitleButton} onPress={() => setWorkspaceScreen('capture')}>
-                    <Text style={styles.headerTitle}>coco</Text>
-                  </Pressable>
-                  <View style={styles.headerActions}>
-                    <Pressable style={styles.headerIconButton} onPress={() => setWorkspaceScreen('detail')}>
-                      <Text style={styles.headerIconText}>↗</Text>
-                    </Pressable>
-                    <Pressable style={styles.headerIconButton} onPress={() => setWorkspaceScreen('settings')}>
-                      <Text style={styles.headerIconText}>⋯</Text>
-                    </Pressable>
-                  </View>
-                </View>
-              ) : null}
               {banner && workspaceScreen !== 'capture' && !isDrawerOpen ? <Banner banner={banner} /> : null}
               {workspaceScreen !== 'capture' ? (
                 <RecordingPanel
@@ -513,30 +650,7 @@ export default function App() {
                   onPrimaryPress={() => (recorderState.isRecording ? void stopAndUploadRecording() : void handleRetryAudioUpload())}
                 />
               ) : null}
-              {workspaceScreen === 'capture' ? (
-                <CaptureScreen
-                  childName={childName}
-                  onChangeChildName={setChildName}
-                  newIdea={newIdea}
-                  onChangeNewIdea={setNewIdea}
-                  isSubmittingText={isSubmittingText}
-                  isRecording={recorderState.isRecording}
-                  isUploadingAudio={isUploadingAudio}
-                  recordingDurationMillis={recorderState.durationMillis}
-                  detail={detail}
-                  latestGenerated={latestGenerated}
-                  ttsStatusByGeneratedId={ttsStatusByGeneratedId}
-                  onReplayTts={(item) => void speakGeneratedItem(item)}
-                  selectedSummary={selectedSummary}
-                  onCreateText={() => void handleCreateText()}
-                  onGoDetail={() => setWorkspaceScreen('detail')}
-                  canContinueRecording={Boolean(currentContinueTarget)}
-                  onStartCreateRecording={() => void startRecording(createTarget())}
-                  onStartContinueRecording={() => currentContinueTarget ? void startRecording(currentContinueTarget) : undefined}
-                  onStopRecording={() => void stopAndUploadRecording()}
-                  onCancelRecording={() => void cancelRecording()}
-                />
-              ) : null}
+              {workspaceScreen === 'capture' ? renderCaptureScreen() : null}
               {workspaceScreen === 'library' ? (
                 <LibraryScreen
                   contexts={contexts}
@@ -618,43 +732,9 @@ export default function App() {
               />
             </>
           )}
-          {authUser && isDrawerOpen ? (
-            <View style={styles.drawerOverlay}>
-              <View style={styles.drawerPanel}>
-                <Text style={styles.drawerBrand}>coco</Text>
-                <Pressable style={styles.drawerAction} onPress={() => { setBanner(null); setWorkspaceScreen('capture'); clearCurrentContext(); setNewIdea(''); setIsDrawerOpen(false); }}>
-                  <Text style={styles.drawerActionIcon}>✎</Text><Text style={styles.drawerActionText}>发起新对话</Text>
-                </Pressable>
-                <Pressable style={styles.drawerAction} onPress={() => { setBanner(null); setWorkspaceScreen('library'); setIsDrawerOpen(false); }}>
-                  <Text style={styles.drawerActionIcon}>⌕</Text><Text style={styles.drawerActionText}>搜索对话内容</Text>
-                </Pressable>
-                <Pressable style={styles.drawerAction} onPress={() => { setBanner(null); setWorkspaceScreen('library'); setIsDrawerOpen(false); }}>
-                  <Text style={styles.drawerActionIcon}>⌘</Text><Text style={styles.drawerActionText}>内容库</Text>
-                </Pressable>
-                <Text style={styles.drawerSectionTitle}>笔记本</Text>
-                <Pressable style={styles.drawerAction} onPress={() => { setBanner(null); setWorkspaceScreen('capture'); clearCurrentContext(); setNewIdea(''); setIsDrawerOpen(false); }}>
-                  <Text style={styles.drawerActionIcon}>＋</Text><Text style={styles.drawerActionText}>新建笔记本</Text>
-                </Pressable>
-                <Text style={styles.drawerSectionTitle}>最近</Text>
-                {contexts.slice(0, 3).map((item, index) => (
-                  <Pressable
-                    key={item.id}
-                    style={[styles.drawerRecentItem, index === 0 ? styles.drawerRecentItemActive : null]}
-                    onPress={() => void loadContextDetail(item.id).then((loaded) => { setBanner(null); if (loaded) setWorkspaceScreen('capture'); setIsDrawerOpen(false); })}
-                  >
-                    <Text style={styles.drawerRecentText} numberOfLines={1}>{item.title || '未命名创作'}</Text>
-                  </Pressable>
-                ))}
-                <View style={styles.drawerFooter}>
-                  <View style={styles.drawerAvatar}><Text style={styles.drawerAvatarText}>{(authUser.displayName || 'c').slice(0, 1).toLowerCase()}</Text></View>
-                  <Text style={styles.drawerUserName} numberOfLines={1}>{authUser.displayName}</Text>
-                  <Pressable style={styles.drawerGear} onPress={() => { setBanner(null); setWorkspaceScreen('settings'); setIsDrawerOpen(false); }}><Text style={styles.drawerGearText}>⚙</Text></Pressable>
-                </View>
-              </View>
-              <Pressable style={styles.drawerScrim} onPress={() => { setBanner(null); setIsDrawerOpen(false); }} />
-            </View>
-          ) : null}
         </ScrollView>
+        )}
+        {renderDrawer()}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );

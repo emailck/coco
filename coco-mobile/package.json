@@ -4,19 +4,30 @@
   "main": "index.ts",
   "scripts": {
     "start": "expo start",
-    "android": "expo start --android",
-    "ios": "expo start --ios",
-    "web": "expo start --web"
+    "start:lan": "expo start --lan",
+    "start:dev-client": "expo start --dev-client --lan",
+    "android": "expo run:android",
+    "android:fast": "expo run:android --variant debug",
+    "android:build-debug": "npm run android:build-dev-metro",
+    "android:install-debug": "npm run android:install-dev-metro",
+    "ios": "expo run:ios",
+    "web": "expo start --web",
+    "android:build-installable": "cd android && gradlew.bat --no-daemon --no-parallel --max-workers=1 --console=plain :app:assembleRelease",
+    "android:install-installable": "adb install -r android/app/build/outputs/apk/release/app-release.apk",
+    "android:build-dev-metro": "cd android && gradlew.bat --max-workers=4 --console=plain :app:assembleDebug",
+    "android:install-dev-metro": "adb install -r android/app/build/outputs/apk/debug/app-debug.apk"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "2.2.0",
-    "expo": "~55.0.8",
-    "expo-audio": "~55.0.9",
-    "expo-file-system": "~55.0.11",
-    "expo-status-bar": "~55.0.4",
+    "expo": "~55.0.27",
+    "expo-asset": "~55.0.17",
+    "expo-audio": "~55.0.15",
+    "expo-file-system": "~55.0.23",
+    "expo-status-bar": "~55.0.6",
     "react": "19.2.0",
     "react-dom": "19.2.0",
-    "react-native": "0.83.2",
+    "react-native": "0.83.6",
+    "react-native-safe-area-context": "~5.6.2",
     "react-native-web": "^0.21.0"
   },
   "devDependencies": {

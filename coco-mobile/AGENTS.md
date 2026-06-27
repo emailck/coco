@@ -1,0 +1,30 @@
+# coco-mobile DOX
+
+## Purpose
+- `coco-mobile` is the Expo/React Native mobile client for LAN and device testing.
+
+## Ownership
+- Owns mobile app source, Expo configuration, generated native Android project files, and local mobile build scripts.
+
+## Local Contracts
+- Android build pitfalls and commands are documented in `ANDROID_BUILD_NOTES.md`.
+- Keep local LAN testing pointed at the backend through `EXPO_PUBLIC_COCO_BACKEND_URL` in `.env`.
+- LAN HTTP backend requires cleartext traffic in Android installable builds; keep `app.json` and the generated main Android manifest aligned.
+- Prefer Metro/dev-client workflows for day-to-day JS/TS testing; avoid full native rebuilds unless native dependencies, Expo config, or Android project files change.
+- Do not run `expo prebuild --clean` casually; it invalidates native project state and can force slow Gradle/NDK rebuilds.
+
+## Work Guidance
+- Fastest JS/UI loop: `npm run start:lan` for Expo Go when native modules permit.
+- Dev-client loop after one APK install: `npm run start:dev-client`; rebuild only after native/config changes.
+- For a phone build that must open normally without Metro, use `npm run android:build-installable` then `npm run android:install-installable`.
+- Do not use ordinary debug/dev APKs for standalone testing; React Native debug builds try Metro at `localhost:8081`.
+- Build only `:app:assembleRelease` for installable APKs; do not run root `assembleRelease`, which can trigger unneeded Expo/RN library annotation/lint publishing tasks.
+- Keep `ANDROID_BUILD_NOTES.md` current whenever Android build commands, SDK assumptions, local Maven cache requirements, or known Gradle workarounds change.
+- Android builds target `arm64-v8a` for the connected phone to avoid unnecessary x86/armeabi native work.
+- Use `react-native-safe-area-context` for app-level status bar and navigation bar safe-area handling; avoid hard-coded fullscreen offsets for the chat shell.
+
+## Verification
+- Run `npx expo-doctor` after dependency or Expo SDK changes.
+- For installable phone verification, run `npm run android:build-installable`, install `android/app/build/outputs/apk/release/app-release.apk`, and confirm the app opens without `localhost:8081` or Metro.
+
+## Child DOX Index

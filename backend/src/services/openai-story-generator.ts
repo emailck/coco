@@ -80,6 +80,7 @@ export async function generateStoryFromIdeaWithOpenAI(
 }
 
 要求：
+- 所有中文字段必须使用简体中文，不要输出繁体字
 - 不要成人化
 - 不要作文腔
 - ${buildLengthInstruction(config.length)}
@@ -105,7 +106,7 @@ ${config.systemPrompt ? `- 额外系统提示词要求：${config.systemPrompt}`
       body: JSON.stringify({
         model,
         messages: [
-          { role: 'system', content: 'You generate structured JSON for a children private universe creativity product.' },
+          { role: 'system', content: 'You generate structured JSON for a children private universe creativity product. Always write Chinese text in Simplified Chinese, never Traditional Chinese.' },
           { role: 'user', content: prompt },
         ],
         temperature: 0.8,
@@ -186,6 +187,7 @@ ${JSON.stringify(currentStory, null, 2)}
 ${instruction}
 
 要求：
+- 所有中文字段必须使用简体中文，不要输出繁体字
 - 这是“调整当前结果”，不是“开启新故事”
 - 尽量保留原来这条创作线的核心设定
 - 只根据调整要求去改 tone、长度、标题、细节或结尾
@@ -213,7 +215,7 @@ ${instruction}
       body: JSON.stringify({
         model,
         messages: [
-          { role: 'system', content: 'You revise previously generated structured JSON for a children private universe creativity product.' },
+          { role: 'system', content: 'You revise previously generated structured JSON for a children private universe creativity product. Always write Chinese text in Simplified Chinese, never Traditional Chinese.' },
           { role: 'user', content: prompt },
         ],
         temperature: 0.8,

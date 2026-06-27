@@ -48,6 +48,7 @@ export async function uploadAudioPayloadFlow({
   payload,
   authorizedUpload,
   onGenerated,
+  onUploaded,
   refreshAfterMutation,
   setPendingAudioRetry,
   setBanner,
@@ -56,6 +57,7 @@ export async function uploadAudioPayloadFlow({
   payload: PendingAudioRetry;
   authorizedUpload: (payload: PendingAudioRetry) => Promise<UploadAudioResult>;
   onGenerated?: (generatedId: string) => void;
+  onUploaded?: () => void;
   refreshAfterMutation: (targetContextId: string, successMessage: string, tone?: BannerTone) => Promise<void>;
   setPendingAudioRetry: (payload: PendingAudioRetry | null) => void;
   setBanner: SetBanner;
@@ -74,6 +76,7 @@ export async function uploadAudioPayloadFlow({
       `${modeLabel}已完成。转写=${uploaded.transcriptionStatus}${uploaded.transcriptionProvider ? `(${uploaded.transcriptionProvider})` : ''}，生成=${uploaded.storyStatus}${uploaded.storyProvider ? `(${uploaded.storyProvider})` : ''}。`,
       uploaded.storyStatus === 'generated' ? 'success' : 'warning',
     );
+    onUploaded?.();
   } catch (error) {
     if (error instanceof Error && error.message === 'unauthorized') throw error;
     const message =
@@ -91,6 +94,7 @@ export async function stopAndUploadRecorderFlow({
   recordingTarget,
   defaultChildName,
   uploadAudioPayload,
+  onRecordingReady,
   setIsUploadingAudio,
   setRecordingTarget,
   setBanner,
@@ -99,6 +103,7 @@ export async function stopAndUploadRecorderFlow({
   recordingTarget: RecordingTarget | null;
   defaultChildName: string;
   uploadAudioPayload: (payload: PendingAudioRetry) => Promise<void>;
+  onRecordingReady?: (recording: { uri: string; startedAt: number; intent: AudioIntent }) => void;
   setIsUploadingAudio: (value: boolean) => void;
   setRecordingTarget: (target: RecordingTarget | null) => void;
   setBanner: SetBanner;
@@ -118,6 +123,7 @@ export async function stopAndUploadRecorderFlow({
     await recorder.stop();
     const uri = recorder.uri;
     if (!uri) throw new Error('missing_recording_uri');
+    onRecordingReady?.({ uri, startedAt: Date.now(), intent: currentTarget.intent });
     const contentBase64 = await readAsStringAsync(uri, { encoding: EncodingType.Base64 });
     handedToUpload = true;
     await uploadAudioPayload({
@@ -145,6 +151,7 @@ export async function retryAudioUploadFlow({
 }: {
   pendingAudioRetry: PendingAudioRetry | null;
   uploadAudioPayload: (payload: PendingAudioRetry) => Promise<void>;
+  onRecordingReady?: (recording: { uri: string; startedAt: number; intent: AudioIntent }) => void;
   setIsUploadingAudio: (value: boolean) => void;
 }) {
   if (!pendingAudioRetry) return;

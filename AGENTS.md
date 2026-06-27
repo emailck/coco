@@ -24,7 +24,7 @@
 - For production code changes, use the relevant child verification commands documented in that subtree.
 
 ## Child DOX Index
-- `backend/`: Fastify/Prisma backend service. No child `AGENTS.md` exists yet; root rules apply until one is added.
+- `backend/`: Fastify/Prisma backend service. See `backend/AGENTS.md` before editing.
 - `coco-app/`: Next.js web app. See `coco-app/AGENTS.md` before editing.
-- `coco-mobile/`: Expo/React Native mobile app. No child `AGENTS.md` exists yet; root rules apply until one is added.
+- `coco-mobile/`: Expo/React Native mobile app. See `coco-mobile/AGENTS.md` before editing.
 - `style-preview/`: Static design previews and visual experiments. See `style-preview/AGENTS.md` before editing.
