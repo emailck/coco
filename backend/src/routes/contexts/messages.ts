@@ -4,6 +4,10 @@ import { generateStoryFromIdeaDetailed } from '../../services/story-generator';
 import { mergeSessionStoryConfig, normalizeSessionStoryConfig } from '../../services/session-config';
 import { tryParseSlashCommand } from '../../services/slash-commands';
 
+function pickStyle(value: unknown) {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
 const contextMessagesRoute: FastifyPluginAsync = async (fastify) => {
   fastify.post('/contexts/:id/messages', { preHandler: fastify.requireAuth }, async (request, reply) => {
     const userId = request.authUser?.id;
@@ -12,11 +16,12 @@ const contextMessagesRoute: FastifyPluginAsync = async (fastify) => {
     }
 
     const { id } = request.params as { id: string };
-    const body = request.body as { role?: 'child' | 'parent' | 'system'; type?: 'text' | 'audio' | 'image'; text?: string };
+    const body = request.body as { role?: 'child' | 'parent' | 'system'; type?: 'text' | 'audio' | 'image'; text?: string; style?: string };
 
     const text = body?.text?.trim();
     const role = body?.role || 'child';
     const type = body?.type || 'text';
+    const incomingStyle = pickStyle(body?.style);
 
     if (!text) {
       return reply.status(400).send({ error: 'text is required' });
@@ -28,12 +33,13 @@ const contextMessagesRoute: FastifyPluginAsync = async (fastify) => {
     }
 
     const currentConfig = normalizeSessionStoryConfig(session.configJson);
+    const effectiveConfig = mergeSessionStoryConfig(currentConfig, { style: incomingStyle });
     const command = tryParseSlashCommand(text, currentConfig);
     if (command) {
       const nextConfig =
         command.type === 'update'
-          ? mergeSessionStoryConfig(currentConfig, command.configPatch)
-          : currentConfig;
+          ? mergeSessionStoryConfig(effectiveConfig, command.configPatch)
+          : effectiveConfig;
 
       const message = await prisma.message.create({
         data: {
@@ -64,6 +70,15 @@ const contextMessagesRoute: FastifyPluginAsync = async (fastify) => {
       };
     }
 
+    if (incomingStyle && incomingStyle !== currentConfig.style) {
+      await prisma.creativeSession.update({
+        where: { id },
+        data: {
+          configJson: effectiveConfig,
+        },
+      });
+    }
+
     const message = await prisma.message.create({
       data: {
         contextId: id,
@@ -74,7 +89,7 @@ const contextMessagesRoute: FastifyPluginAsync = async (fastify) => {
       },
     });
 
-    const generation = await generateStoryFromIdeaDetailed(text, currentConfig);
+    const generation = await generateStoryFromIdeaDetailed(text, effectiveConfig);
     const story = generation.story;
 
     const generated = await prisma.generatedItem.create({
@@ -95,6 +110,7 @@ const contextMessagesRoute: FastifyPluginAsync = async (fastify) => {
       data: {
         title: story.title,
         summary: story.sparkSummary,
+        configJson: effectiveConfig,
       },
     });
 
@@ -105,7 +121,7 @@ const contextMessagesRoute: FastifyPluginAsync = async (fastify) => {
       storyProvider: generation.provider,
       commandApplied: false,
       commandMessage: null,
-      config: currentConfig,
+      config: effectiveConfig,
     };
   });
 };

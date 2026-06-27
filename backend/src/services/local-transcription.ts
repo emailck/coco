@@ -10,6 +10,10 @@ export async function transcribeAudioLocally(savedPath: string): Promise<string 
   return new Promise((resolve) => {
     const child = spawn(pythonCmd, [scriptPath, savedPath], {
       cwd: process.cwd(),
+      env: {
+        ...process.env,
+        PYTHONIOENCODING: process.env.PYTHONIOENCODING || 'utf-8',
+      },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
 

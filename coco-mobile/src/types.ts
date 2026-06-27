@@ -43,6 +43,7 @@ export type ContextDetail = {
 
 export type UploadAudioResult = {
   contextId: string;
+  generatedId: string | null;
   transcript: string | null;
   transcriptionStatus: 'success' | 'unavailable';
   transcriptionProvider: 'local' | 'openai' | null;
@@ -70,10 +71,18 @@ export type AuthResult = {
 
 export type BannerTone = 'info' | 'success' | 'warning' | 'error';
 export type BannerState = { tone: BannerTone; message: string } | null;
-export type WorkspaceScreen = 'capture' | 'library' | 'detail';
+export type WorkspaceScreen = 'capture' | 'library' | 'detail' | 'settings';
 export type ComposerMode = 'continue' | 'adjust';
 export type AuthMode = 'register' | 'login';
 export type AudioIntent = 'continue' | 'adjust';
+export type StoryStylePreference =
+  | 'auto'
+  | 'fairy'
+  | 'fantasy_adventure'
+  | 'science'
+  | 'animal_friends'
+  | 'life_growth'
+  | 'bedtime';
 
 export type PendingAudioRetry = {
   filename: string;
@@ -81,6 +90,7 @@ export type PendingAudioRetry = {
   childId: string;
   contextId?: string;
   intent: AudioIntent;
+  style?: string | null;
 };
 
 export type RecordingTarget = {
@@ -89,4 +99,5 @@ export type RecordingTarget = {
   intent: AudioIntent;
   title: string;
   bannerMessage: string;
+  storyStyle?: string | null;
 };

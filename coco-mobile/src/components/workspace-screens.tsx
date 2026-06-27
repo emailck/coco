@@ -1,7 +1,9 @@
+import { useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { formatDateLabel, getPreviewText, getRoleLabel } from '../lib/mobile-format';
+import { STORY_STYLE_OPTIONS } from '../lib/story-style';
 import { styles } from '../styles/mobileStyles';
-import type { ComposerMode, ContextDetail, ContextSummary, GeneratedItem } from '../types';
+import type { AuthUser, ComposerMode, ContextDetail, ContextSummary, GeneratedItem, StoryStylePreference } from '../types';
 import { ConnectionCard } from './mobile-ui';
 
 export function CaptureScreen({
@@ -10,69 +12,176 @@ export function CaptureScreen({
   newIdea,
   onChangeNewIdea,
   isSubmittingText,
+  isRecording,
+  isUploadingAudio,
+  recordingDurationMillis,
+  detail,
+  latestGenerated,
+  ttsStatusByGeneratedId,
+  onReplayTts,
   selectedSummary,
   onCreateText,
   onGoDetail,
   canContinueRecording,
   onStartCreateRecording,
   onStartContinueRecording,
-  backendUrlDraft,
-  onChangeBackendUrlDraft,
-  backendUrl,
-  isApplyingBackendUrl,
-  onApplyBackendUrl,
+  onStopRecording,
+  onCancelRecording,
 }: {
   childName: string;
   onChangeChildName: (value: string) => void;
   newIdea: string;
   onChangeNewIdea: (value: string) => void;
   isSubmittingText: boolean;
+  isRecording: boolean;
+  isUploadingAudio: boolean;
+  recordingDurationMillis: number;
+  detail: ContextDetail | null;
+  latestGenerated: GeneratedItem | null;
+  ttsStatusByGeneratedId: Record<string, 'idle' | 'loading' | 'ready' | 'error'>;
+  onReplayTts: (item: GeneratedItem) => void;
   selectedSummary: ContextSummary | null;
   onCreateText: () => void;
   onGoDetail: () => void;
   canContinueRecording: boolean;
   onStartCreateRecording: () => void;
   onStartContinueRecording: () => void;
-  backendUrlDraft: string;
-  onChangeBackendUrlDraft: (value: string) => void;
-  backendUrl: string;
-  isApplyingBackendUrl: boolean;
-  onApplyBackendUrl: () => void;
+  onStopRecording: () => void;
+  onCancelRecording: () => void;
 }) {
+  void childName;
+  void onChangeChildName;
+  void selectedSummary;
+  void onGoDetail;
+
+  const [inputMode, setInputMode] = useState<'voice' | 'text'>('voice');
+  const waveformHeights = [8, 14, 20, 28, 36, 24, 16, 30, 42, 34, 22, 15, 27, 38, 26, 18, 12, 8];
+  const waveformOffset = Math.floor(recordingDurationMillis / 160);
+
   return (
-    <>
-      <View style={styles.cardAccent}>
-        <Text style={styles.eyebrow}>新的灵感</Text>
-        <Text style={styles.cardTitleLight}>先记录这一刻，不要先想结构</Text>
-        <Text style={styles.helperTextLight}>这里保留最短路径：写一句，或者直接说一句。生成之后自动进入结果页。</Text>
-        <TextInput value={childName} onChangeText={onChangeChildName} style={styles.inputLight} placeholder="孩子名字" placeholderTextColor="#ccd7d2" />
-        <TextInput value={newIdea} onChangeText={onChangeNewIdea} style={[styles.inputLight, styles.textArea]} multiline placeholder="例如：我觉得云后面有一座只在下雨天出现的剧院。" placeholderTextColor="#ccd7d2" />
-        <Pressable style={styles.primaryButtonLight} onPress={onCreateText}><Text style={styles.primaryButtonLightText}>{isSubmittingText ? '创建中...' : '用文字开始'}</Text></Pressable>
-        <Pressable style={styles.secondaryButtonLight} onPress={onStartCreateRecording}><Text style={styles.secondaryButtonLightText}>直接录音开始</Text></Pressable>
-      </View>
-      {selectedSummary ? (
-        <View style={styles.card}>
-          <Text style={styles.eyebrowDark}>继续上次</Text>
-          <Text style={styles.cardTitle}>{selectedSummary.title || '未命名创作'}</Text>
-          <Text style={styles.helperText}>{selectedSummary.summary || '这条创作线已经建立，还在等待下一条输入。'}</Text>
-          <View style={styles.rowWrap}>
-            <Text style={styles.tag}>{selectedSummary.childId}</Text>
-            <Text style={styles.tag}>{formatDateLabel(selectedSummary.updatedAt)}</Text>
+    <View style={styles.chatCapture}>
+      <ChatTranscript detail={detail} latestGenerated={latestGenerated} ttsStatusByGeneratedId={ttsStatusByGeneratedId} onReplayTts={onReplayTts} />
+      <View style={styles.chatSpace} />
+      {isRecording || isUploadingAudio ? (
+        <View style={styles.recordingComposer}>
+          <Pressable style={styles.composerRoundButton} onPress={() => setInputMode('text')}>
+            <Text style={styles.composerRoundButtonText}>＋</Text>
+          </Pressable>
+          <View style={styles.recordingWaveform}>
+            {isUploadingAudio ? (
+              <Text style={styles.recordingProcessingText}>正在处理语音</Text>
+            ) : (
+              waveformHeights.map((height, index) => (
+                <View
+                  key={`${height}-${index}`}
+                  style={[styles.recordingWaveBar, { height: waveformHeights[(index + waveformOffset) % waveformHeights.length] }]}
+                />
+              ))
+            )}
           </View>
-          <Pressable style={styles.primaryButton} onPress={onGoDetail}><Text style={styles.primaryButtonText}>回到当前结果页</Text></Pressable>
-          <Pressable style={[styles.secondaryButton, !canContinueRecording ? styles.buttonDisabled : null]} onPress={canContinueRecording ? onStartContinueRecording : undefined}>
-            <Text style={styles.secondaryButtonText}>继续这一条录音</Text>
+          <Pressable style={[styles.recordingStopButton, isUploadingAudio ? styles.buttonDisabled : null]} onPress={isUploadingAudio ? undefined : onCancelRecording}>
+            <Text style={styles.recordingStopIcon}>□</Text>
+          </Pressable>
+          <Pressable style={[styles.composerSendButton, isUploadingAudio ? styles.buttonDisabled : null]} onPress={isUploadingAudio ? undefined : onStopRecording}>
+            <Text style={styles.composerSendButtonText}>↑</Text>
           </Pressable>
         </View>
+      ) : inputMode === 'voice' ? (
+        <View style={styles.voiceDock}>
+          <Text style={styles.voiceHint}>点击开始语音输入</Text>
+          <View style={styles.voiceComposer}>
+            <Pressable style={styles.composerRoundButton} onPress={() => setInputMode('text')}>
+              <Text style={styles.composerRoundButtonText}>＋</Text>
+            </Pressable>
+            <Pressable style={styles.voicePrimaryButton} onPress={canContinueRecording ? onStartContinueRecording : onStartCreateRecording}>
+              <View style={styles.voiceBars}>
+                <View style={[styles.voiceBar, styles.voiceBarShort]} />
+                <View style={[styles.voiceBar, styles.voiceBarTall]} />
+                <View style={[styles.voiceBar, styles.voiceBarMid]} />
+                <View style={[styles.voiceBar, styles.voiceBarTall]} />
+              </View>
+            </Pressable>
+            <Pressable style={styles.composerRoundButton} onPress={() => setInputMode('text')}>
+              <Text style={styles.composerTextToggle}>文字</Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : (
+        <View style={styles.textDock}>
+          <View style={styles.chatComposer}>
+            <Pressable style={styles.composerRoundButton} onPress={() => setInputMode('voice')}>
+              <Text style={styles.composerRoundButtonText}>＋</Text>
+            </Pressable>
+            <TextInput
+              value={newIdea}
+              onChangeText={onChangeNewIdea}
+              style={styles.chatInput}
+              multiline
+              autoFocus
+              placeholder="问问 coco"
+              placeholderTextColor="#8f8f8f"
+            />
+            <Pressable style={styles.composerVoiceToggle} onPress={() => setInputMode('voice')}>
+              <View style={styles.miniVoiceBars}>
+                <View style={[styles.miniVoiceBar, styles.miniVoiceBarShort]} />
+                <View style={[styles.miniVoiceBar, styles.miniVoiceBarTall]} />
+                <View style={[styles.miniVoiceBar, styles.miniVoiceBarMid]} />
+              </View>
+            </Pressable>
+            <Pressable style={[styles.composerSendButton, isSubmittingText ? styles.buttonDisabled : null]} onPress={onCreateText}>
+              <Text style={styles.composerSendButtonText}>{isSubmittingText ? '…' : '↑'}</Text>
+            </Pressable>
+          </View>
+        </View>
+      )}
+    </View>
+  );
+}
+
+
+function ChatTranscript({
+  detail,
+  latestGenerated,
+  ttsStatusByGeneratedId,
+  onReplayTts,
+}: {
+  detail: ContextDetail | null;
+  latestGenerated: GeneratedItem | null;
+  ttsStatusByGeneratedId: Record<string, 'idle' | 'loading' | 'ready' | 'error'>;
+  onReplayTts: (item: GeneratedItem) => void;
+}) {
+  if (!detail) return null;
+
+  return (
+    <View style={styles.chatThread}>
+      {detail.messages.slice(-6).map((message) => (
+        <View key={message.id} style={message.role === 'child' ? styles.chatRowUser : styles.chatRowAssistant}>
+          <View style={message.role === 'child' ? styles.chatBubbleUser : styles.chatBubbleAssistant}>
+            <Text style={message.role === 'child' ? styles.chatBubbleUserText : styles.chatBubbleAssistantText}>{getPreviewText(message)}</Text>
+          </View>
+        </View>
+      ))}
+      {latestGenerated ? (
+        <View style={styles.chatRowAssistant}>
+          <View style={styles.chatResultBlock}>
+            <Text style={styles.chatResultTitle}>{latestGenerated.title || detail.session.title || '新的结果'}</Text>
+            <Text style={styles.chatResultText}>{latestGenerated.microStory || latestGenerated.sparkSummary || '已经生成新的内容。'}</Text>
+            {(latestGenerated.parentQuestionsJson || []).slice(0, 2).map((question) => (
+              <Text key={question} style={styles.chatResultQuestion}>{question}</Text>
+            ))}
+            <Pressable style={styles.chatReplayButton} onPress={() => onReplayTts(latestGenerated)}>
+              <Text style={styles.chatReplayButtonText}>
+                {ttsStatusByGeneratedId[latestGenerated.id] === 'loading'
+                  ? '正在生成语音…'
+                  : ttsStatusByGeneratedId[latestGenerated.id] === 'error'
+                    ? '重试语音'
+                    : '↻ 重播'}
+              </Text>
+            </Pressable>
+          </View>
+        </View>
       ) : null}
-      <ConnectionCard
-        backendUrlDraft={backendUrlDraft}
-        onChangeBackendUrlDraft={onChangeBackendUrlDraft}
-        backendUrl={backendUrl}
-        isApplyingBackendUrl={isApplyingBackendUrl}
-        onApplyBackendUrl={onApplyBackendUrl}
-      />
-    </>
+    </View>
   );
 }
 
@@ -92,34 +201,49 @@ export function LibraryScreen({
   onGoCapture: () => void;
 }) {
   return (
-    <>
-      <View style={styles.card}>
-        <View style={styles.cardHeader}>
-          <View><Text style={styles.eyebrowDark}>创作线列表</Text><Text style={styles.cardTitle}>先选中，再进入结果页</Text></View>
-          <Pressable style={styles.chipButton} onPress={onRefresh}><Text style={styles.chipButtonText}>{isLoadingContexts ? '刷新中...' : '刷新'}</Text></Pressable>
+    <View style={styles.libraryPage}>
+      <View style={styles.libraryHeader}>
+        <View style={styles.libraryTitleBlock}>
+          <Text style={styles.libraryEyebrow}>内容库</Text>
+          <Text style={styles.libraryTitle}>最近对话</Text>
         </View>
-        <Text style={styles.helperText}>移动端不再把列表和详情混在一个长页面里。先挑当前任务，再继续或改写。</Text>
+        <Pressable style={styles.libraryRefreshButton} onPress={onRefresh}>
+          <Text style={styles.libraryRefreshText}>{isLoadingContexts ? '刷新中…' : '刷新'}</Text>
+        </Pressable>
       </View>
+
+      <View style={styles.librarySearchBox}>
+        <Text style={styles.librarySearchIcon}>⌕</Text>
+        <Text style={styles.librarySearchText}>搜索对话内容</Text>
+      </View>
+
       {contexts.length === 0 ? (
-        <View style={styles.cardDark}>
-          <Text style={styles.cardTitleLight}>还没有读到创作线</Text>
-          <Text style={styles.helperTextLight}>先去“收灵感”里创建一条，或者检查 backend 地址和登录状态。</Text>
-          <Pressable style={styles.primaryButton} onPress={onGoCapture}><Text style={styles.primaryButtonText}>去创建第一条</Text></Pressable>
+        <View style={styles.libraryEmptyCard}>
+          <Text style={styles.chatResultTitle}>还没有对话</Text>
+          <Text style={styles.chatResultQuestion}>先回到主界面，说一句或输入一句，新的故事会出现在这里。</Text>
+          <Pressable style={styles.settingsPrimaryButton} onPress={onGoCapture}>
+            <Text style={styles.settingsPrimaryButtonText}>去创建第一条</Text>
+          </Pressable>
         </View>
       ) : (
-        contexts.map((item) => (
-          <Pressable key={item.id} style={[styles.contextCard, selectedContextId === item.id ? styles.contextCardActive : null]} onPress={() => onSelectContext(item.id)}>
-            <Text style={styles.contextTitle}>{item.title || '未命名创作'}</Text>
-            <Text style={styles.contextTime}>{formatDateLabel(item.updatedAt)}</Text>
-            <Text style={styles.helperText}>{item.summary || '这条创作线正在等待下一句灵感。'}</Text>
-            <View style={styles.rowWrap}>
-              <Text style={styles.tag}>{item.childId}</Text>
-              <Text style={styles.tag}>{selectedContextId === item.id ? '当前焦点' : '点按进入'}</Text>
-            </View>
-          </Pressable>
-        ))
+        <View style={styles.libraryListGroup}>
+          {contexts.map((item) => (
+            <Pressable
+              key={item.id}
+              style={[styles.libraryRow, selectedContextId === item.id ? styles.libraryRowActive : null]}
+              onPress={() => onSelectContext(item.id)}
+            >
+              <View style={styles.libraryRowContent}>
+                <Text style={styles.libraryRowTitle} numberOfLines={1}>{item.title || '未命名对话'}</Text>
+                <Text style={styles.libraryRowSummary} numberOfLines={2}>{item.summary || '这条对话正在等待下一句灵感。'}</Text>
+                <Text style={styles.libraryRowMeta}>{formatDateLabel(item.updatedAt)} · {item.childId}{selectedContextId === item.id ? ' · 当前' : ''}</Text>
+              </View>
+              <Text style={styles.libraryRowChevron}>›</Text>
+            </Pressable>
+          ))}
+        </View>
       )}
-    </>
+    </View>
   );
 }
 
@@ -162,73 +286,238 @@ export function DetailScreen({
 }) {
   if (!detail) {
     return (
-      <View style={styles.cardDark}>
-        <Text style={styles.cardTitleLight}>还没有选中创作线</Text>
-        <Text style={styles.helperTextLight}>先去创作线列表里选一条，再回来处理当前结果。</Text>
-        <Pressable style={styles.primaryButton} onPress={onGoLibrary}><Text style={styles.primaryButtonText}>去选创作线</Text></Pressable>
+      <View style={styles.libraryEmptyCard}>
+        <Text style={styles.chatResultTitle}>还没有选中对话</Text>
+        <Text style={styles.chatResultQuestion}>先去内容库选择一条，再查看它的生成内容和消息记录。</Text>
+        <Pressable style={styles.settingsPrimaryButton} onPress={onGoLibrary}><Text style={styles.settingsPrimaryButtonText}>去内容库</Text></Pressable>
       </View>
     );
   }
 
   return (
-    <>
-      <View style={styles.card}>
-        <Text style={styles.eyebrowDark}>当前结果</Text>
-        <Text style={styles.cardTitle}>{detail.session.title || '未命名创作'}</Text>
-        <Text style={styles.helperText}>{detail.session.summary || '这条创作线已经建立，等待更多内容长出来。'}</Text>
-        <View style={styles.rowWrap}>
-          <Text style={styles.tag}>{detail.session.childId}</Text>
-          <Text style={styles.tag}>{detail.session.status}</Text>
-          <Text style={styles.tag}>{formatDateLabel(detail.session.updatedAt)}</Text>
+    <View style={styles.detailPage}>
+      <View style={styles.detailHeader}>
+        <Text style={styles.detailEyebrow}>当前对话</Text>
+        <Text style={styles.detailTitle}>{detail.session.title || '未命名对话'}</Text>
+        <Text style={styles.detailSummary}>{detail.session.summary || '这条对话已经建立，等待更多内容长出来。'}</Text>
+        <View style={styles.detailMetaRow}>
+          <Text style={styles.detailMetaPill}>{detail.session.childId}</Text>
+          <Text style={styles.detailMetaPill}>{formatDateLabel(detail.session.updatedAt)}</Text>
+          <Text style={styles.detailMetaPill}>{detail.session.configJson?.style || '默认风格'}</Text>
         </View>
-        <Text style={styles.metaText}>风格 {detail.session.configJson?.style || 'default'} · 长度 {detail.session.configJson?.length || 'medium'} · 提示词 {detail.session.configJson?.systemPrompt ? 'custom' : 'default'}</Text>
       </View>
-      <View style={styles.cardWarm}>
-        <Text style={styles.eyebrowDark}>最新生成</Text>
-        <Text style={styles.cardTitle}>{latestGenerated?.title || '这条创作线还没有最新作品'}</Text>
-        <Text style={styles.helperText}>{latestGenerated?.sparkSummary || latestGenerated?.microStory || '先继续输入一条文字或语音，生成结果就会出现在这里。'}</Text>
-        {(latestGenerated?.parentQuestionsJson || []).map((question) => <Text key={question} style={styles.questionText}>{question}</Text>)}
+
+      <Text style={styles.detailSectionTitle}>最新结果</Text>
+      <View style={styles.detailGeneratedCard}>
+        <Text style={styles.detailGeneratedTitle}>{latestGenerated?.title || '还没有最新作品'}</Text>
+        <Text style={styles.detailGeneratedText}>{latestGenerated?.microStory || latestGenerated?.sparkSummary || '继续输入一条文字或语音，生成结果就会出现在这里。'}</Text>
+        {(latestGenerated?.parentQuestionsJson || []).map((question) => <Text key={question} style={styles.detailQuestionText}>{question}</Text>)}
       </View>
-      <View style={styles.card}>
-        <Text style={styles.eyebrowDark}>消息流</Text>
-        <Text style={styles.cardTitle}>最近这一条是怎么长出来的</Text>
-        {detail.messages.slice(-6).map((message) => (
-          <View key={message.id} style={styles.messageBubble}>
-            <View style={styles.messageHeader}>
-              <Text style={styles.messageRole}>{getRoleLabel(message.role)}</Text>
-              <Text style={styles.messageTime}>{formatDateLabel(message.createdAt)}</Text>
+
+      <Text style={styles.detailSectionTitle}>消息记录</Text>
+      <View style={styles.detailMessageList}>
+        {detail.messages.slice(-8).map((message) => (
+          <View key={message.id} style={styles.detailMessageRow}>
+            <View style={styles.detailMessageTop}>
+              <Text style={styles.detailMessageRole}>{getRoleLabel(message.role)}</Text>
+              <Text style={styles.detailMessageTime}>{formatDateLabel(message.createdAt)}</Text>
             </View>
-            <Text style={styles.messageText}>{getPreviewText(message)}</Text>
+            <Text style={styles.detailMessageBody}>{getPreviewText(message)}</Text>
           </View>
         ))}
       </View>
-      <View style={styles.card}>
-        <Text style={styles.eyebrowDark}>下一步</Text>
-        <Text style={styles.cardTitle}>继续，或者改这版</Text>
-        <View style={styles.tabs}>
-          <Pressable style={[styles.tab, composerMode === 'continue' ? styles.tabActive : null]} onPress={() => onChangeComposerMode('continue')}><Text style={[styles.tabText, composerMode === 'continue' ? styles.tabTextActive : null]}>继续这个创作</Text></Pressable>
-          <Pressable style={[styles.tab, composerMode === 'adjust' ? styles.tabActive : null]} onPress={() => onChangeComposerMode('adjust')}><Text style={[styles.tabText, composerMode === 'adjust' ? styles.tabTextActive : null]}>调整这次结果</Text></Pressable>
+
+      <Text style={styles.detailSectionTitle}>下一步</Text>
+      <View style={styles.detailActionPanel}>
+        <View style={styles.detailModeTabs}>
+          <Pressable style={[styles.detailModeTab, composerMode === 'continue' ? styles.detailModeTabActive : null]} onPress={() => onChangeComposerMode('continue')}>
+            <Text style={[styles.detailModeTabText, composerMode === 'continue' ? styles.detailModeTabTextActive : null]}>继续</Text>
+          </Pressable>
+          <Pressable style={[styles.detailModeTab, composerMode === 'adjust' ? styles.detailModeTabActive : null]} onPress={() => onChangeComposerMode('adjust')}>
+            <Text style={[styles.detailModeTabText, composerMode === 'adjust' ? styles.detailModeTabTextActive : null]}>调整</Text>
+          </Pressable>
         </View>
         {composerMode === 'continue' ? (
           <>
-            <Text style={styles.helperText}>把新的灵感接进当前这条创作线，故事会继续往前长。</Text>
-            <TextInput value={continueText} onChangeText={onChangeContinueText} style={[styles.input, styles.textArea]} multiline placeholder="补一句孩子刚刚又想到的话..." />
-            <Pressable style={styles.primaryButton} onPress={onContinueText}><Text style={styles.primaryButtonText}>{isSubmittingText ? '续写中...' : '发送文字继续'}</Text></Pressable>
-            <Pressable style={[styles.secondaryButton, !canContinueRecording ? styles.buttonDisabled : null]} onPress={canContinueRecording ? onStartContinueRecording : undefined}>
-              <Text style={styles.secondaryButtonText}>录音继续这一条</Text>
+            <Text style={styles.settingsPanelSubtitle}>把新的灵感接进当前这条对话，故事会继续往前长。</Text>
+            <TextInput value={continueText} onChangeText={onChangeContinueText} style={[styles.settingsInput, styles.textArea]} multiline placeholder="补一句孩子刚刚又想到的话..." placeholderTextColor="#8f8f8f" />
+            <Pressable style={styles.settingsPrimaryButton} onPress={onContinueText}><Text style={styles.settingsPrimaryButtonText}>{isSubmittingText ? '续写中...' : '发送文字继续'}</Text></Pressable>
+            <Pressable style={[styles.settingsSecondaryButton, !canContinueRecording ? styles.buttonDisabled : null]} onPress={canContinueRecording ? onStartContinueRecording : undefined}>
+              <Text style={styles.settingsSecondaryButtonText}>录音继续这一条</Text>
             </Pressable>
           </>
         ) : (
           <>
-            <Text style={styles.helperText}>保留当前核心设定，只针对这一版结果提出修改要求，不把它当成新的灵感输入。</Text>
-            <TextInput value={adjustText} onChangeText={onChangeAdjustText} style={[styles.input, styles.textArea]} multiline placeholder="例如：不要那么吓人，改得更温柔一点。" />
-            <Pressable style={styles.primaryButton} onPress={onAdjustText}><Text style={styles.primaryButtonText}>{isAdjustingText ? '改写中...' : '发送文字调整'}</Text></Pressable>
-            <Pressable style={[styles.secondaryButton, !canAdjustRecording ? styles.buttonDisabled : null]} onPress={canAdjustRecording ? onStartAdjustRecording : undefined}>
-              <Text style={styles.secondaryButtonText}>录音调整这版结果</Text>
+            <Text style={styles.settingsPanelSubtitle}>保留核心设定，只针对这一版结果提出修改要求。</Text>
+            <TextInput value={adjustText} onChangeText={onChangeAdjustText} style={[styles.settingsInput, styles.textArea]} multiline placeholder="例如：不要那么吓人，改得更温柔一点。" placeholderTextColor="#8f8f8f" />
+            <Pressable style={styles.settingsPrimaryButton} onPress={onAdjustText}><Text style={styles.settingsPrimaryButtonText}>{isAdjustingText ? '改写中...' : '发送文字调整'}</Text></Pressable>
+            <Pressable style={[styles.settingsSecondaryButton, !canAdjustRecording ? styles.buttonDisabled : null]} onPress={canAdjustRecording ? onStartAdjustRecording : undefined}>
+              <Text style={styles.settingsSecondaryButtonText}>录音调整这版结果</Text>
             </Pressable>
           </>
         )}
       </View>
-    </>
+    </View>
+  );
+}
+
+export function SettingsScreen({
+  authUser,
+  displayNameDraft,
+  onChangeDisplayNameDraft,
+  isSavingDisplayName,
+  onSaveDisplayName,
+  storyStylePreference,
+  selectedStoryStyleLabel,
+  onChangeStoryStylePreference,
+  backendUrlDraft,
+  onChangeBackendUrlDraft,
+  backendUrl,
+  isApplyingBackendUrl,
+  onApplyBackendUrl,
+  onLogout,
+  onBack,
+}: {
+  authUser: AuthUser;
+  displayNameDraft: string;
+  onChangeDisplayNameDraft: (value: string) => void;
+  isSavingDisplayName: boolean;
+  onSaveDisplayName: () => void;
+  storyStylePreference: StoryStylePreference;
+  selectedStoryStyleLabel: string;
+  onChangeStoryStylePreference: (value: StoryStylePreference) => void;
+  backendUrlDraft: string;
+  onChangeBackendUrlDraft: (value: string) => void;
+  backendUrl: string;
+  isApplyingBackendUrl: boolean;
+  onApplyBackendUrl: () => void;
+  onLogout: () => void;
+  onBack: () => void;
+}) {
+  const [activeSettingsTab, setActiveSettingsTab] = useState<'home' | 'profile' | 'story' | 'connection'>('home');
+
+  function SettingsTopBar({ title, onPressBack }: { title: string; onPressBack: () => void }) {
+    return (
+      <View style={styles.settingsTopBar}>
+        <Pressable style={styles.settingsBackButton} onPress={onPressBack}>
+          <Text style={styles.settingsBackText}>‹</Text>
+        </Pressable>
+        <Text style={styles.settingsTitleCenter}>{title}</Text>
+      </View>
+    );
+  }
+
+  function SettingsRow({ label, value, onPress }: { label: string; value?: string; onPress?: () => void }) {
+    return (
+      <Pressable style={styles.settingsListRow} onPress={onPress}>
+        <Text style={styles.settingsListRowText}>{label}</Text>
+        {value ? <Text style={styles.settingsListRowValue} numberOfLines={1}>{value}</Text> : null}
+        <Text style={styles.settingsListChevron}>›</Text>
+      </Pressable>
+    );
+  }
+
+  if (activeSettingsTab === 'profile') {
+    return (
+      <View style={styles.settingsDetailPage}>
+        <SettingsTopBar title="个人资料" onPressBack={() => setActiveSettingsTab('home')} />
+        <View style={styles.settingsDetailContent}>
+          <View style={styles.settingsInlinePanel}>
+            <Text style={styles.settingsPanelTitle} numberOfLines={1} adjustsFontSizeToFit>{authUser.displayName}</Text>
+            <Text style={styles.settingsPanelSubtitle}>{authUser.account ? `账号：${authUser.account}` : '当前账号未设置登录名'}</Text>
+            <Text style={styles.settingsFieldLabel}>昵称</Text>
+            <TextInput
+              value={displayNameDraft}
+              onChangeText={onChangeDisplayNameDraft}
+              autoCorrect={false}
+              maxLength={40}
+              style={styles.settingsInput}
+              placeholder="请输入昵称"
+              placeholderTextColor="#9A9A9A"
+            />
+            <Pressable style={styles.settingsPrimaryButton} onPress={onSaveDisplayName}>
+              <Text style={styles.settingsPrimaryButtonText}>{isSavingDisplayName ? '保存中...' : '保存昵称'}</Text>
+            </Pressable>
+            <Pressable style={styles.settingsSecondaryButton} onPress={onLogout}><Text style={styles.settingsSecondaryButtonText}>退出登录</Text></Pressable>
+          </View>
+        </View>
+      </View>
+    );
+  }
+
+  if (activeSettingsTab === 'story') {
+    return (
+      <View style={styles.settingsDetailPage}>
+        <SettingsTopBar title="故事风格" onPressBack={() => setActiveSettingsTab('home')} />
+        <View style={styles.settingsDetailContent}>
+          <View style={styles.settingsInlinePanel}>
+            <Text style={styles.settingsPanelSubtitle}>当前选择：{selectedStoryStyleLabel}</Text>
+            <View style={styles.storyStyleOptions}>
+              {STORY_STYLE_OPTIONS.map((option) => {
+                const isActive = option.id === storyStylePreference;
+                return (
+                  <Pressable
+                    key={option.id}
+                    style={[styles.storyStyleCard, isActive ? styles.storyStyleCardActive : null]}
+                    onPress={() => onChangeStoryStylePreference(option.id)}
+                  >
+                    <View style={styles.storyStyleHeader}>
+                      <Text style={[styles.storyStyleLabel, isActive ? styles.storyStyleLabelActive : null]}>{option.label}</Text>
+                      <Text style={[styles.storyStyleChip, isActive ? styles.storyStyleChipActive : null]}>{isActive ? '已选中' : '选择'}</Text>
+                    </View>
+                    <Text style={[styles.storyStyleDescription, isActive ? styles.storyStyleDescriptionActive : null]}>{option.description}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        </View>
+      </View>
+    );
+  }
+
+  if (activeSettingsTab === 'connection') {
+    return (
+      <View style={styles.settingsDetailPage}>
+        <SettingsTopBar title="真机联调" onPressBack={() => setActiveSettingsTab('home')} />
+        <View style={styles.settingsDetailContent}>
+          <ConnectionCard
+            variant="settings"
+            backendUrlDraft={backendUrlDraft}
+            onChangeBackendUrlDraft={onChangeBackendUrlDraft}
+            backendUrl={backendUrl}
+            isApplyingBackendUrl={isApplyingBackendUrl}
+            onApplyBackendUrl={onApplyBackendUrl}
+          />
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.settingsPage}>
+      <SettingsTopBar title="设置" onPressBack={onBack} />
+      <View style={styles.settingsSearchBox}>
+        <Text style={styles.settingsSearchIcon}>⌕</Text>
+        <Text style={styles.settingsSearchText}>搜索</Text>
+      </View>
+
+      <View style={styles.settingsSectionHeader}><Text style={styles.settingsSectionHeaderText}>账号</Text></View>
+      <View style={styles.settingsListGroup}>
+        <SettingsRow label="个人资料" value={authUser.displayName} onPress={() => setActiveSettingsTab('profile')} />
+        <SettingsRow label="账号安全" value="已登录" onPress={() => setActiveSettingsTab('profile')} />
+        <SettingsRow label="个人信息与权限" onPress={() => setActiveSettingsTab('profile')} />
+      </View>
+
+      <View style={styles.settingsSectionHeader}><Text style={styles.settingsSectionHeaderText}>偏好</Text></View>
+      <View style={styles.settingsListGroup}>
+        <SettingsRow label="故事风格" value={selectedStoryStyleLabel} onPress={() => setActiveSettingsTab('story')} />
+      </View>
+
+      <View style={styles.settingsSectionHeader}><Text style={styles.settingsSectionHeaderText}>设备</Text></View>
+      <View style={styles.settingsListGroup}>
+        <SettingsRow label="真机联调" value={backendUrl} onPress={() => setActiveSettingsTab('connection')} />
+      </View>
+    </View>
   );
 }

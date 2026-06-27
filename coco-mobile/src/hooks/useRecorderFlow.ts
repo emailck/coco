@@ -47,6 +47,7 @@ export async function uploadAudioPayloadFlow({
   hasAuth,
   payload,
   authorizedUpload,
+  onGenerated,
   refreshAfterMutation,
   setPendingAudioRetry,
   setBanner,
@@ -54,6 +55,7 @@ export async function uploadAudioPayloadFlow({
   hasAuth: boolean;
   payload: PendingAudioRetry;
   authorizedUpload: (payload: PendingAudioRetry) => Promise<UploadAudioResult>;
+  onGenerated?: (generatedId: string) => void;
   refreshAfterMutation: (targetContextId: string, successMessage: string, tone?: BannerTone) => Promise<void>;
   setPendingAudioRetry: (payload: PendingAudioRetry | null) => void;
   setBanner: SetBanner;
@@ -63,6 +65,9 @@ export async function uploadAudioPayloadFlow({
   try {
     const uploaded = await authorizedUpload(payload);
     setPendingAudioRetry(null);
+    if (uploaded.storyStatus === 'generated' && uploaded.generatedId) {
+      onGenerated?.(uploaded.generatedId);
+    }
     const modeLabel = payload.intent === 'adjust' ? '重写这一版结果' : payload.contextId ? '接到当前创作线' : '开出新的创作线';
     await refreshAfterMutation(
       uploaded.contextId,
@@ -121,6 +126,7 @@ export async function stopAndUploadRecorderFlow({
       childId: currentTarget.childId,
       contextId: currentTarget.contextId,
       intent: currentTarget.intent,
+      style: currentTarget.storyStyle,
     });
   } catch (error) {
     if (!(error instanceof Error && error.message === 'unauthorized') && !handedToUpload) {

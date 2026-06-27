@@ -2,6 +2,38 @@ import { logError, logInfo } from '../lib/logger';
 import type { StoryOutput } from './story-generator';
 import type { SessionStoryConfig } from './session-config';
 
+function buildStyleInstruction(style?: string) {
+  if (!style) {
+    return '根据孩子输入自动判断故事风格，优先保留童真、温柔和可继续生长的感觉。';
+  }
+
+  if (style === '童话') {
+    return '整体写成温柔明亮的童话气质，多用小动物、森林、发光道具、轻巧魔法，不要黑暗惊悚。';
+  }
+
+  if (style === '奇幻冒险') {
+    return '整体偏奇幻冒险：有伙伴同行、任务挑战和探索感，但风险可控，不制造恐怖压迫。';
+  }
+
+  if (style === '科幻启蒙') {
+    return '整体偏科幻启蒙：出现机器人、星球、飞船、未来想象，但表达要具体易懂，适合孩子。';
+  }
+
+  if (style === '动物朋友') {
+    return '整体偏动物朋友：小动物做主角，突出友谊、陪伴、互相帮助和被理解的感觉。';
+  }
+
+  if (style === '生活成长') {
+    return '整体偏生活成长：围绕上学、交朋友、害怕、勇敢、分享等日常成长议题，保持温和。';
+  }
+
+  if (style === '温柔睡前') {
+    return '整体偏温柔睡前：节奏慢、冲突弱、语言轻柔安静，适合临睡前听。';
+  }
+
+  return `当前故事风格偏向：${style}。请围绕这个风格组织语气、意象和情节，同时保持适合儿童。`;
+}
+
 function buildLengthInstruction(length?: SessionStoryConfig['length']) {
   if (length === 'short') {
     return 'microStory 控制在 80-140 字中文';
@@ -51,15 +83,15 @@ export async function generateStoryFromIdeaWithOpenAI(
 - 不要成人化
 - 不要作文腔
 - ${buildLengthInstruction(config.length)}
+- ${buildStyleInstruction(config.style)}
 - parentQuestions 温和，不分析孩子
 - universeHints.likelyAssetType 从 character / creature / place / rule / story 中选一个
-${config.style ? `- 当前故事风格偏向：${config.style}` : ''}
 ${config.systemPrompt ? `- 额外系统提示词要求：${config.systemPrompt}` : ''}
 
 孩子灵感：${idea}`;
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 15000);
+  const timeout = setTimeout(() => controller.abort(), Number(process.env.OPENAI_TIMEOUT_MS || 60000));
 
   try {
     logInfo('openai-story-generator', 'calling upstream', { model, ideaLength: idea.length });
@@ -158,13 +190,13 @@ ${instruction}
 - 尽量保留原来这条创作线的核心设定
 - 只根据调整要求去改 tone、长度、标题、细节或结尾
 - ${buildLengthInstruction(config.length)}
-- ${config.style ? `当前故事风格偏向：${config.style}` : '保持原故事自然风格'}
+- ${buildStyleInstruction(config.style)}
 - ${config.systemPrompt ? `额外系统提示词要求：${config.systemPrompt}` : '不额外补充系统要求'}
 - 不要成人化
 - 不要作文腔`;
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 15000);
+  const timeout = setTimeout(() => controller.abort(), Number(process.env.OPENAI_TIMEOUT_MS || 60000));
 
   try {
     logInfo('openai-story-generator', 'calling upstream revision', {

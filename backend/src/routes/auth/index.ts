@@ -12,6 +12,9 @@ import {
   verifyPassword,
 } from '../../lib/auth';
 
+const DISPLAY_NAME_MIN_LENGTH = 1;
+const DISPLAY_NAME_MAX_LENGTH = 40;
+
 function serializeUser(user: { id: string; displayName: string; account: string | null }) {
   return {
     id: user.id,
@@ -38,11 +41,19 @@ function buildAuthResponse(
   };
 }
 
+function normalizeDisplayName(value: unknown) {
+  return String(value ?? '').trim();
+}
+
+function isValidDisplayName(displayName: string) {
+  return displayName.length >= DISPLAY_NAME_MIN_LENGTH && displayName.length <= DISPLAY_NAME_MAX_LENGTH;
+}
+
 const authRoute: FastifyPluginAsync = async (fastify) => {
   fastify.post('/auth/register', async (request, reply) => {
     const body = request.body as { inviteCode?: string; displayName?: string; account?: string; password?: string };
     const inviteCode = normalizeInviteCode(body?.inviteCode || '');
-    const displayName = body?.displayName?.trim();
+    const displayName = normalizeDisplayName(body?.displayName);
     const account = normalizeAccount(body?.account || '');
     const password = String(body?.password || '');
 
@@ -52,6 +63,10 @@ const authRoute: FastifyPluginAsync = async (fastify) => {
 
     if (!displayName) {
       return reply.status(400).send({ error: 'display_name_required' });
+    }
+
+    if (!isValidDisplayName(displayName)) {
+      return reply.status(400).send({ error: 'display_name_invalid' });
     }
 
     if (!account) {
@@ -215,6 +230,39 @@ const authRoute: FastifyPluginAsync = async (fastify) => {
     if (!request.authUser) {
       return reply.status(401).send({ error: 'unauthorized' });
     }
+
+    return {
+      user: request.authUser,
+    };
+  });
+
+  fastify.patch('/auth/me', { preHandler: fastify.requireAuth }, async (request, reply) => {
+    if (!request.authUser) {
+      return reply.status(401).send({ error: 'unauthorized' });
+    }
+
+    const body = request.body as { displayName?: string } | undefined;
+    const displayName = normalizeDisplayName(body?.displayName);
+
+    if (!displayName) {
+      return reply.status(400).send({ error: 'display_name_required' });
+    }
+
+    if (!isValidDisplayName(displayName)) {
+      return reply.status(400).send({ error: 'display_name_invalid' });
+    }
+
+    const user = await prisma.user.update({
+      where: { id: request.authUser.id },
+      data: { displayName },
+      select: {
+        id: true,
+        displayName: true,
+        account: true,
+      },
+    });
+
+    request.authUser = serializeUser(user);
 
     return {
       user: request.authUser,

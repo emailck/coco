@@ -112,22 +112,39 @@ export function ConnectionCard({
   backendUrl,
   isApplyingBackendUrl,
   onApplyBackendUrl,
+  variant = 'default',
 }: {
   backendUrlDraft: string;
   onChangeBackendUrlDraft: (value: string) => void;
   backendUrl: string;
   isApplyingBackendUrl: boolean;
   onApplyBackendUrl: () => void;
+  variant?: 'default' | 'settings';
 }) {
+  const isSettings = variant === 'settings';
+
   return (
-    <View style={styles.card}>
-      <View style={styles.cardHeader}>
-        <View><Text style={styles.eyebrowDark}>设备连接</Text><Text style={styles.cardTitle}>真机联调入口</Text></View>
-        <Pressable style={styles.chipButton} onPress={onApplyBackendUrl}><Text style={styles.chipButtonText}>{isApplyingBackendUrl ? '保存中...' : '保存地址'}</Text></Pressable>
+    <View style={isSettings ? styles.settingsPanel : styles.card}>
+      <View style={isSettings ? styles.settingsPanelHeader : styles.cardHeader}>
+        <View>
+          <Text style={isSettings ? styles.settingsHeroEyebrow : styles.eyebrowDark}>设备连接</Text>
+          <Text style={isSettings ? styles.settingsPanelTitle : styles.cardTitle}>真机联调入口</Text>
+        </View>
+        <Pressable style={isSettings ? styles.settingsPrimaryButton : styles.chipButton} onPress={onApplyBackendUrl}>
+          <Text style={isSettings ? styles.settingsPrimaryButtonText : styles.chipButtonText}>{isApplyingBackendUrl ? '保存中...' : '保存地址'}</Text>
+        </Pressable>
       </View>
-      <Text style={styles.helperText}>真机访问时不要用 `127.0.0.1`。这里应填写手机也能访问到的局域网地址。</Text>
-      <TextInput value={backendUrlDraft} onChangeText={onChangeBackendUrlDraft} autoCapitalize="none" autoCorrect={false} style={styles.input} placeholder={DEFAULT_BACKEND_URL} />
-      <Text style={styles.metaText}>当前生效地址：{backendUrl}</Text>
+      <Text style={isSettings ? styles.settingsPanelSubtitle : styles.helperText}>真机访问时不要用 `127.0.0.1`。这里应填写手机也能访问到的局域网地址。</Text>
+      <TextInput
+        value={backendUrlDraft}
+        onChangeText={onChangeBackendUrlDraft}
+        autoCapitalize="none"
+        autoCorrect={false}
+        style={isSettings ? styles.settingsInput : styles.input}
+        placeholder={DEFAULT_BACKEND_URL}
+        placeholderTextColor="#8f8f8f"
+      />
+      <Text style={isSettings ? styles.settingsPanelSubtitle : styles.metaText}>当前生效地址：{backendUrl}</Text>
     </View>
   );
 }
@@ -210,7 +227,8 @@ export function WorkspaceTabs({
   const tabs: Array<{ key: WorkspaceScreen; label: string }> = [
     { key: 'capture', label: '收灵感' },
     { key: 'library', label: '创作线' },
-    { key: 'detail', label: '当前结果' },
+    { key: 'detail', label: '结果' },
+    { key: 'settings', label: '设置' },
   ];
 
   return (

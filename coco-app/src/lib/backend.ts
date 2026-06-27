@@ -142,6 +142,33 @@ export type AddToUniverseResult = {
   type: string;
 };
 
+export type UniverseAsset = {
+  id: string;
+  userId?: string | null;
+  childId: string;
+  contextId?: string | null;
+  type: 'character' | 'creature' | 'place' | 'rule' | 'story';
+  title: string;
+  summary?: string | null;
+  metadataJson?: {
+    tags?: string[];
+    sourceGeneratedItemId?: string;
+    sourceContextId?: string;
+  } | null;
+  createdAt: string;
+};
+
+export type UniverseListResult = {
+  assets: UniverseAsset[];
+  grouped: {
+    character: UniverseAsset[];
+    creature: UniverseAsset[];
+    place: UniverseAsset[];
+    rule: UniverseAsset[];
+    story: UniverseAsset[];
+  };
+};
+
 export type ReviseContextResult = {
   messageId: string;
   generatedId: string;
@@ -326,6 +353,10 @@ export async function addContextToUniverse(id: string) {
   return backendJson<AddToUniverseResult>(`/contexts/${encodeURIComponent(id)}/add-to-universe`, {
     method: 'POST',
   });
+}
+
+export async function getUniverseByChildId(childId: string) {
+  return backendJson<UniverseListResult>(`/universe/${encodeURIComponent(childId)}`);
 }
 
 export async function uploadAudio(input: UploadAudioInput) {

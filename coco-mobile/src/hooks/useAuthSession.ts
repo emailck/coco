@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useMemo, useEffect, useState } from 'react';
 import { backendJson } from '../lib/mobile-backend';
 import { DEFAULT_BACKEND_URL, normalizeBackendUrl } from '../lib/mobile-config';
 import {
   clearStoredAuthSession as clearStoredAuthSessionStore,
   loadSavedBackendUrl as loadSavedBackendUrlStore,
   persistStoredAuthSession,
+  persistStoredAuthUser,
   readStoredAuthTokens,
   restoreStoredAuthSession,
   saveBackendUrl,
@@ -12,6 +13,7 @@ import {
 import type { AuthMode, AuthResult, AuthUser, BannerTone } from '../types';
 
 const SESSION_EXPIRED_MESSAGE = '登录态已失效，请重新登录。';
+const DISPLAY_NAME_MAX_LENGTH = 40;
 
 export function useAuthSession({
   envBackendUrl,
@@ -22,7 +24,7 @@ export function useAuthSession({
   setBanner: (value: { tone: BannerTone; message: string }) => void;
   onSessionReset: () => void;
 }) {
-  const normalizedEnvBackendUrl = normalizeBackendUrl(envBackendUrl || DEFAULT_BACKEND_URL);
+  const normalizedEnvBackendUrl = useMemo(() => normalizeBackendUrl(envBackendUrl || DEFAULT_BACKEND_URL), [envBackendUrl]);
 
   const [authMode, setAuthMode] = useState<AuthMode>('login');
   const [backendUrl, setBackendUrl] = useState(normalizedEnvBackendUrl);
@@ -51,6 +53,15 @@ export function useAuthSession({
     setAuthToken(result.accessToken);
     setRefreshToken(result.refreshToken);
     setAuthUser(result.user);
+  }
+
+  async function persistCurrentAuthUser(nextUser: AuthUser) {
+    if (!authToken || !refreshToken) {
+      throw new Error('unauthorized');
+    }
+
+    await persistStoredAuthUser(nextUser);
+    setAuthUser(nextUser);
   }
 
   async function resetAuthSession(message: string) {
@@ -256,6 +267,25 @@ export function useAuthSession({
     }
   }
 
+  async function updateDisplayName(displayNameInput: string) {
+    const displayName = displayNameInput.trim();
+    if (!displayName) {
+      throw new Error('display_name_required');
+    }
+
+    if (displayName.length > DISPLAY_NAME_MAX_LENGTH) {
+      throw new Error('display_name_invalid');
+    }
+
+    const result = await authorizedJson<{ user: AuthUser }>('/auth/me', {
+      method: 'PATCH',
+      body: JSON.stringify({ displayName }),
+    });
+
+    await persistCurrentAuthUser(result.user);
+    return result.user;
+  }
+
   return {
     authMode,
     setAuthMode,
@@ -284,6 +314,7 @@ export function useAuthSession({
     handleRegister,
     handleLogin,
     handleLogout,
+    updateDisplayName,
     applyBackendUrl,
   };
 }

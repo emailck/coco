@@ -126,7 +126,14 @@ export default async function ContextResultPage({ params, searchParams }: PagePr
         ) : null}
         {notice === 'universe_added' ? (
           <section className="rounded-[24px] border border-emerald-200 bg-emerald-50 px-5 py-4 text-sm text-emerald-700">
-            这次结果已经沉淀进孩子的宇宙{assetType ? `，资产类型是 ${assetType}` : ''}。
+            <div className="font-medium text-emerald-900">
+              这次结果已经沉淀进孩子的宇宙{assetType ? `，资产类型是 ${assetType}` : ''}。
+            </div>
+            <div className="mt-2">
+              <Link href={`/universe/${encodeURIComponent(data.session.childId)}`} className="font-medium text-emerald-800 underline underline-offset-4 hover:text-emerald-950">
+                去看看这个孩子的宇宙 →
+              </Link>
+            </div>
           </section>
         ) : null}
         {notice === 'audio_added' ? (
@@ -188,6 +195,14 @@ export default async function ContextResultPage({ params, searchParams }: PagePr
           <div className="text-xs tracking-[0.18em] text-zinc-400 uppercase">当前创作线</div>
           <h1 className="mt-3 text-3xl font-semibold">{data.session.title}</h1>
           <p className="mt-4 text-sm leading-7 text-zinc-600">{data.session.summary}</p>
+          <div className="mt-4">
+            <Link
+              href={`/universe/${encodeURIComponent(data.session.childId)}`}
+              className="inline-flex rounded-full border border-violet-200 bg-violet-50 px-4 py-2 text-sm text-violet-700 transition hover:bg-violet-100"
+            >
+              查看 {data.session.childId} 的宇宙
+            </Link>
+          </div>
           <div className="mt-4 flex flex-wrap gap-2">
             <span className="rounded-full bg-zinc-100 px-3 py-1 text-xs text-zinc-700">
               风格：{data.session.configJson?.style || 'default'}

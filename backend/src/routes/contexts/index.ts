@@ -4,6 +4,10 @@ import { generateStoryFromIdeaDetailed } from '../../services/story-generator';
 import { normalizeSessionStoryConfig, mergeSessionStoryConfig } from '../../services/session-config';
 import { tryParseSlashCommand } from '../../services/slash-commands';
 
+function pickStyle(value: unknown) {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
 const contextsRoute: FastifyPluginAsync = async (fastify) => {
   fastify.get('/contexts', { preHandler: fastify.requireAuth }, async (request, reply) => {
     try {
@@ -39,15 +43,16 @@ const contextsRoute: FastifyPluginAsync = async (fastify) => {
         return reply.status(401).send({ error: 'unauthorized' });
       }
 
-      const body = request.body as { childId?: string; text?: string };
+      const body = request.body as { childId?: string; text?: string; style?: string };
       const childId = body?.childId?.trim() || 'default-child';
       const text = body?.text?.trim();
+      const style = pickStyle(body?.style);
 
       if (!text) {
         return reply.status(400).send({ error: 'text is required' });
       }
 
-      const initialConfig = normalizeSessionStoryConfig(null);
+      const initialConfig = mergeSessionStoryConfig(normalizeSessionStoryConfig(null), { style });
       const command = tryParseSlashCommand(text, initialConfig);
       if (command) {
         const context = await prisma.creativeSession.create({

@@ -47,3 +47,14 @@ coco-mobile/expo-env.d.ts
 *code-workspace
 
 coco-app/data.sqlite
+
+# Local verification artifacts
+/android-*.png
+/android-*.xml
+/network-test-*.png
+/network-test-*.xml
+/window*.xml
+/current-window.xml
+/tts-test.wav
+/mimo-tts.md
+backend/.env.bak-*

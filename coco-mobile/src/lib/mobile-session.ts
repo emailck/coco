@@ -6,6 +6,7 @@ import type { AuthResult, AuthUser } from '../types';
 export const BACKEND_URL_STORAGE_KEY = 'coco.mobile.backendUrl';
 export const AUTH_ACCESS_TOKEN_STORAGE_KEY = 'coco.mobile.accessToken';
 export const AUTH_REFRESH_TOKEN_STORAGE_KEY = 'coco.mobile.refreshToken';
+export const AUTH_USER_STORAGE_KEY = 'coco.mobile.authUser';
 
 export async function loadSavedBackendUrl(fallbackUrl: string) {
   const saved = await AsyncStorage.getItem(BACKEND_URL_STORAGE_KEY);
@@ -17,14 +18,30 @@ export async function saveBackendUrl(url: string) {
 }
 
 export async function clearStoredAuthSession() {
-  await AsyncStorage.multiRemove([AUTH_ACCESS_TOKEN_STORAGE_KEY, AUTH_REFRESH_TOKEN_STORAGE_KEY]);
+  await AsyncStorage.multiRemove([AUTH_ACCESS_TOKEN_STORAGE_KEY, AUTH_REFRESH_TOKEN_STORAGE_KEY, AUTH_USER_STORAGE_KEY]);
 }
 
 export async function persistStoredAuthSession(result: AuthResult) {
   await AsyncStorage.multiSet([
     [AUTH_ACCESS_TOKEN_STORAGE_KEY, result.accessToken],
     [AUTH_REFRESH_TOKEN_STORAGE_KEY, result.refreshToken],
+    [AUTH_USER_STORAGE_KEY, JSON.stringify(result.user)],
   ]);
+}
+
+export async function persistStoredAuthUser(user: AuthUser) {
+  const { accessToken, refreshToken } = await readStoredAuthTokens();
+  if (!accessToken || !refreshToken) {
+    return;
+  }
+
+  await persistStoredAuthSession({
+    accessToken,
+    refreshToken,
+    accessTokenExpiresAt: '',
+    refreshTokenExpiresAt: '',
+    user,
+  });
 }
 
 export async function readStoredAuthTokens() {
@@ -37,6 +54,20 @@ export async function readStoredAuthTokens() {
     accessToken: accessToken || null,
     refreshToken: refreshToken || null,
   };
+}
+
+export async function readStoredAuthUser() {
+  const raw = await AsyncStorage.getItem(AUTH_USER_STORAGE_KEY);
+  if (!raw) {
+    return null;
+  }
+
+  try {
+    return JSON.parse(raw) as AuthUser;
+  } catch {
+    await AsyncStorage.removeItem(AUTH_USER_STORAGE_KEY);
+    return null;
+  }
 }
 
 export async function restoreStoredAuthSession(backendUrl: string, savedAccessToken: string, savedRefreshToken: string) {

@@ -1,7 +1,11 @@
 import { FastifyPluginAsync } from 'fastify';
 import { prisma } from '../../lib/db';
 import { buildStoryOutputFromStoredItem, reviseStoryDetailed } from '../../services/story-generator';
-import { normalizeSessionStoryConfig } from '../../services/session-config';
+import { mergeSessionStoryConfig, normalizeSessionStoryConfig } from '../../services/session-config';
+
+function pickStyle(value: unknown) {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
 
 const contextReviseRoute: FastifyPluginAsync = async (fastify) => {
   fastify.post('/contexts/:id/revise', { preHandler: fastify.requireAuth }, async (request, reply) => {
@@ -11,8 +15,9 @@ const contextReviseRoute: FastifyPluginAsync = async (fastify) => {
     }
 
     const { id } = request.params as { id: string };
-    const body = request.body as { instruction?: string };
+    const body = request.body as { instruction?: string; style?: string };
     const instruction = body?.instruction?.trim();
+    const incomingStyle = pickStyle(body?.style);
 
     if (!instruction) {
       return reply.status(400).send({ error: 'instruction_required' });
@@ -38,6 +43,7 @@ const contextReviseRoute: FastifyPluginAsync = async (fastify) => {
     }
 
     const currentConfig = normalizeSessionStoryConfig(session.configJson);
+    const effectiveConfig = mergeSessionStoryConfig(currentConfig, { style: incomingStyle });
     const currentStory = buildStoryOutputFromStoredItem(latestGenerated);
     const message = await prisma.message.create({
       data: {
@@ -49,7 +55,7 @@ const contextReviseRoute: FastifyPluginAsync = async (fastify) => {
       },
     });
 
-    const revision = await reviseStoryDetailed(currentStory, instruction, currentConfig);
+    const revision = await reviseStoryDetailed(currentStory, instruction, effectiveConfig);
     const story = revision.story;
 
     const generated = await prisma.generatedItem.create({
@@ -70,6 +76,7 @@ const contextReviseRoute: FastifyPluginAsync = async (fastify) => {
       data: {
         title: story.title,
         summary: story.sparkSummary,
+        configJson: effectiveConfig,
       },
     });
 
@@ -79,7 +86,7 @@ const contextReviseRoute: FastifyPluginAsync = async (fastify) => {
       title: story.title,
       storyProvider: revision.provider,
       revisionApplied: true,
-      config: currentConfig,
+      config: effectiveConfig,
     };
   });
 };

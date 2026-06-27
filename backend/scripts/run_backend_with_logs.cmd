@@ -9,4 +9,4 @@ set "STDERR_LOG=%LOGDIR%\server-stable.stderr.log"
 if not exist "%LOGDIR%" mkdir "%LOGDIR%"
 
 cd /d "%ROOT%"
-"C:\Program Files\nodejs\node.exe" dist\server.js 1>>"%STDOUT_LOG%" 2>>"%STDERR_LOG%"
+"C:\Program Files\nodejs\node.exe" -r dotenv/config dist\server.js 1>>"%STDOUT_LOG%" 2>>"%STDERR_LOG%"

@@ -4,8 +4,13 @@ import { randomUUID } from 'node:crypto';
 import { FastifyPluginAsync } from 'fastify';
 import { prisma } from '../../lib/db';
 import { buildStoryOutputFromStoredItem, generateStoryFromIdeaDetailed, reviseStoryDetailed, type StoryOutput } from '../../services/story-generator';
-import { normalizeSessionStoryConfig } from '../../services/session-config';
+import { mergeSessionStoryConfig, normalizeSessionStoryConfig } from '../../services/session-config';
 import { transcribeAudio } from '../../services/transcription';
+import { synthesizeSpeech } from '../../services/mimo-tts';
+
+function pickStyle(value: unknown) {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
 
 const mediaRoute: FastifyPluginAsync = async (fastify) => {
   fastify.post('/media/upload-audio', { preHandler: fastify.requireAuth }, async (request, reply) => {
@@ -22,12 +27,14 @@ const mediaRoute: FastifyPluginAsync = async (fastify) => {
         contextId?: string;
         role?: 'child' | 'parent' | 'system';
         intent?: 'continue' | 'adjust';
+        style?: string;
       };
       const filename = body?.filename?.trim() || `audio-${randomUUID()}.bin`;
       const contentBase64 = body?.contentBase64?.trim();
       const childId = body?.childId?.trim() || 'default-child';
       const role = body?.role || 'child';
       const intent = body?.intent === 'adjust' ? 'adjust' : 'continue';
+      const incomingStyle = pickStyle(body?.style);
 
       if (!contentBase64) {
         return reply.status(400).send({ error: 'contentBase64 is required' });
@@ -48,7 +55,7 @@ const mediaRoute: FastifyPluginAsync = async (fastify) => {
             childId,
             title: '新的语音创作',
             summary: '等待转写与生成结果',
-            configJson: {},
+            configJson: mergeSessionStoryConfig(normalizeSessionStoryConfig(null), { style: incomingStyle }),
           },
         });
         contextId = context.id;
@@ -68,6 +75,16 @@ const mediaRoute: FastifyPluginAsync = async (fastify) => {
         select: { configJson: true },
       });
       const currentConfig = normalizeSessionStoryConfig(context?.configJson);
+      const effectiveConfig = mergeSessionStoryConfig(currentConfig, { style: incomingStyle });
+
+      if (contextId && incomingStyle && incomingStyle !== currentConfig.style) {
+        await prisma.creativeSession.update({
+          where: { id: contextId },
+          data: {
+            configJson: effectiveConfig,
+          },
+        });
+      }
 
       const transcription = await transcribeAudio(savedPath);
       const transcript = transcription.transcript;
@@ -99,9 +116,9 @@ const mediaRoute: FastifyPluginAsync = async (fastify) => {
           }
 
           const currentStory = buildStoryOutputFromStoredItem(latestGenerated);
-          generation = await reviseStoryDetailed(currentStory, transcript, currentConfig);
+          generation = await reviseStoryDetailed(currentStory, transcript, effectiveConfig);
         } else {
-          generation = await generateStoryFromIdeaDetailed(transcript, currentConfig);
+          generation = await generateStoryFromIdeaDetailed(transcript, effectiveConfig);
         }
 
         story = generation.story;
@@ -124,6 +141,7 @@ const mediaRoute: FastifyPluginAsync = async (fastify) => {
           data: {
             title: story.title,
             summary: story.sparkSummary,
+            configJson: effectiveConfig,
           },
         });
       }
@@ -141,7 +159,7 @@ const mediaRoute: FastifyPluginAsync = async (fastify) => {
         generatedId: generated?.id ?? null,
         storyStatus: generated ? 'generated' : 'skipped',
         storyProvider,
-        config: currentConfig,
+        config: effectiveConfig,
         intent,
       };
     } catch (error) {
@@ -149,6 +167,49 @@ const mediaRoute: FastifyPluginAsync = async (fastify) => {
       return reply.status(500).send({ error: 'upload_audio_failed' });
     }
   });
+
+  fastify.post('/media/tts', { preHandler: fastify.requireAuth }, async (request, reply) => {
+    try {
+      const userId = request.authUser?.id;
+      if (!userId) {
+        return reply.status(401).send({ error: 'unauthorized' });
+      }
+
+      const body = request.body as { text?: string; generatedId?: string };
+      const text = body?.text?.trim();
+      if (!text) {
+        return reply.status(400).send({ error: 'text is required' });
+      }
+
+      if (body?.generatedId) {
+        const generated = await prisma.generatedItem.findFirst({
+          where: {
+            id: body.generatedId,
+            context: { userId },
+          },
+          select: { id: true },
+        });
+        if (!generated) {
+          return reply.status(404).send({ error: 'generated item not found' });
+        }
+      }
+
+      const tts = await synthesizeSpeech(text);
+      return {
+        ok: tts.status === 'success',
+        ttsStatus: tts.status,
+        ttsProvider: tts.provider,
+        audioBase64: tts.audioBase64,
+        format: tts.format,
+        voice: tts.voice,
+        error: tts.error,
+      };
+    } catch (error) {
+      fastify.log.error(error, 'POST /media/tts failed');
+      return reply.status(500).send({ error: 'tts_failed' });
+    }
+  });
+
 };
 
 export default mediaRoute;

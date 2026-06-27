@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { BannerTone, ContextDetail, ContextSummary, WorkspaceScreen } from '../types';
 
 export function useContexts({
@@ -38,9 +38,20 @@ export function useContexts({
       const nextContexts = data.contexts ?? [];
       setContexts(nextContexts);
       if (selectedContextId && !nextContexts.some((item) => item.id === selectedContextId)) {
-        setSelectedContextId(null);
-        setDetail(null);
-        if (workspaceScreen === 'detail') setWorkspaceScreen('library');
+        const fallbackContextId = nextContexts[0]?.id ?? null;
+        if (fallbackContextId) {
+          await loadContextDetail(fallbackContextId);
+          if (workspaceScreen === 'detail') setWorkspaceScreen('capture');
+        } else {
+          setSelectedContextId(null);
+          setDetail(null);
+          if (workspaceScreen === 'detail') setWorkspaceScreen('library');
+        }
+        return;
+      }
+
+      if (!selectedContextId && !detail && nextContexts[0]) {
+        await loadContextDetail(nextContexts[0].id);
       }
     } catch (error) {
       if (error instanceof Error && error.message === 'unauthorized') return;
@@ -66,16 +77,20 @@ export function useContexts({
 
   async function refreshAfterMutation(targetContextId: string, successMessage: string, tone: BannerTone = 'success') {
     await loadContexts();
-    const loaded = await loadContextDetail(targetContextId);
-    if (loaded) setWorkspaceScreen('detail');
+    await loadContextDetail(targetContextId);
     setBanner({ tone, message: successMessage });
   }
 
-  function resetContextsState() {
+  const clearCurrentContext = useCallback(() => {
+    setSelectedContextId(null);
+    setDetail(null);
+  }, []);
+
+  const resetContextsState = useCallback(() => {
     setContexts([]);
     setSelectedContextId(null);
     setDetail(null);
-  }
+  }, []);
 
   useEffect(() => {
     if (!hasLoadedBackendUrl || !hasLoadedAuthSession || !authToken) return;
@@ -91,6 +106,7 @@ export function useContexts({
     loadContexts,
     loadContextDetail,
     refreshAfterMutation,
+    clearCurrentContext,
     resetContextsState,
   };
 }
