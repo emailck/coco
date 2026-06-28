@@ -43,6 +43,7 @@ yarn-error.*
 # Local Gradle dependency mirrors/cache for slow or proxied networks
 .gradle-local-artifacts/
 .gradle-local-maven/
+.gradle-local-init.gradle
 
 # local UI verification screenshots
 screen-*.png

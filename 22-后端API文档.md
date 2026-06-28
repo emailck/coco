@@ -356,6 +356,7 @@ Authorization: Bearer <token>
 
 #### 当前行为
 - 新建一条 message
+- 生成时带入同一 context 近期历史消息和已生成故事结果，用于支持接着前文续写
 - 新建一条 generated_item
 - 更新 context 的标题与摘要
 - 返回本次生成最终使用的 provider（`openai` 或 `fallback`）
@@ -470,16 +471,22 @@ Authorization: Bearer <token>
 }
 ```
 
+#### 当前行为
+- 如果传入 `contextId` 且 `intent` 为 `continue`，转写后的内容会带入同一 context 近期历史消息和已生成故事结果，再继续生成。
+- 如果 `intent` 为 `adjust`，仍按“调整当前结果”处理。
+
 #### 状态字段说明
 - `transcriptionStatus`
   - `success`
   - `unavailable`
 - `transcriptionProvider`
   - `local`
+  - `azure`
   - `openai`
   - `null`
 - `transcriptionMode`
   - `local-first`
+  - `azure-first`
   - `openai-first`
 - `storyStatus`
   - `generated`

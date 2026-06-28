@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { formatDateLabel, getPreviewText, getRoleLabel, normalizeChineseText } from '../lib/mobile-format';
 import { STORY_STYLE_OPTIONS } from '../lib/story-style';
 import { styles } from '../styles/mobileStyles';
-import type { AuthUser, ComposerMode, ContextDetail, ContextSummary, GeneratedItem, StoryStylePreference } from '../types';
+import type { AiUpstreamPreference, AuthUser, ComposerMode, ContextDetail, ContextSummary, GeneratedItem, StoryStylePreference, StreamingGeneratedItem } from '../types';
 import { ConnectionCard } from './mobile-ui';
 
 export function CaptureScreen({
@@ -17,11 +17,17 @@ export function CaptureScreen({
   recordingDurationMillis,
   detail,
   latestGenerated,
+  streamingGenerated,
   pendingThought,
   pendingVoice,
+  selectedPhoto,
+  isUploadingPhoto,
   ttsStatusByGeneratedId,
   onReplayTts,
+  onStopTts,
   onReplayPendingVoice,
+  onPickPhoto,
+  onRemovePhoto,
   onNewConversation,
   selectedSummary,
   onCreateText,
@@ -42,11 +48,17 @@ export function CaptureScreen({
   recordingDurationMillis: number;
   detail: ContextDetail | null;
   latestGenerated: GeneratedItem | null;
+  streamingGenerated: StreamingGeneratedItem | null;
   pendingThought: { text: string; startedAt: number } | null;
   pendingVoice: { uri: string; startedAt: number; intent: 'continue' | 'adjust' } | null;
+  selectedPhoto: { uri: string; messageId?: string; contextId?: string } | null;
+  isUploadingPhoto: boolean;
   ttsStatusByGeneratedId: Record<string, 'idle' | 'loading' | 'ready' | 'error'>;
   onReplayTts: (item: GeneratedItem) => void;
+  onStopTts: () => void;
   onReplayPendingVoice: (uri: string) => void;
+  onPickPhoto: () => void;
+  onRemovePhoto: () => void;
   onNewConversation: () => void;
   selectedSummary: ContextSummary | null;
   onCreateText: () => void;
@@ -67,7 +79,7 @@ export function CaptureScreen({
   const waveformHeights = [8, 14, 20, 28, 36, 24, 16, 30, 42, 34, 22, 15, 27, 38, 26, 18, 12, 8];
   const waveformOffset = Math.floor(recordingDurationMillis / 160);
   const messageCount = detail?.messages.length ?? 0;
-  const generatedCount = detail?.generatedItems.length ?? 0;
+  const generatedCount = (detail?.generatedItems.length ?? 0) + (streamingGenerated ? 1 : 0);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -85,11 +97,20 @@ export function CaptureScreen({
         keyboardShouldPersistTaps="handled"
         onContentSizeChange={() => messageScrollRef.current?.scrollToEnd({ animated: true })}
       >
-        <ChatTranscript detail={detail} latestGenerated={latestGenerated} pendingThought={pendingThought} pendingVoice={pendingVoice} ttsStatusByGeneratedId={ttsStatusByGeneratedId} onReplayTts={onReplayTts} onReplayPendingVoice={onReplayPendingVoice} />
+        <ChatTranscript detail={detail} latestGenerated={latestGenerated} streamingGenerated={streamingGenerated} pendingThought={pendingThought} pendingVoice={pendingVoice} ttsStatusByGeneratedId={ttsStatusByGeneratedId} onReplayTts={onReplayTts} onStopTts={onStopTts} onReplayPendingVoice={onReplayPendingVoice} />
       </ScrollView>
+      {selectedPhoto ? (
+        <View style={styles.selectedPhotoBar}>
+          <Image source={{ uri: selectedPhoto.uri }} style={styles.selectedPhotoThumb} />
+          <Text style={styles.selectedPhotoText}>{isUploadingPhoto ? '正在添加照片…' : '这张照片会参与下一次故事生成'}</Text>
+          <Pressable style={styles.selectedPhotoRemove} onPress={onRemovePhoto}>
+            <Text style={styles.selectedPhotoRemoveText}>×</Text>
+          </Pressable>
+        </View>
+      ) : null}
       {isRecording || isUploadingAudio ? (
         <View style={styles.recordingComposer}>
-          <Pressable style={styles.composerRoundButton} onPress={onNewConversation}>
+          <Pressable style={styles.composerRoundButton} onPress={onPickPhoto}>
             <Text style={styles.composerRoundButtonText}>＋</Text>
           </Pressable>
           <View style={styles.recordingWaveform}>
@@ -114,7 +135,7 @@ export function CaptureScreen({
       ) : inputMode === 'voice' ? (
         <View style={styles.voiceDock}>
           <View style={styles.voiceComposer}>
-            <Pressable style={[styles.composerRoundButton, styles.composerLeftSlot]} onPress={onNewConversation}>
+            <Pressable style={[styles.composerRoundButton, styles.composerLeftSlot]} onPress={onPickPhoto}>
               <Text style={styles.composerRoundButtonText}>＋</Text>
             </Pressable>
             <Pressable style={styles.voicePrimaryButton} onPress={canContinueRecording ? onStartContinueRecording : onStartCreateRecording}>
@@ -133,7 +154,7 @@ export function CaptureScreen({
       ) : (
         <View style={styles.textDock}>
           <View style={styles.chatComposer}>
-            <Pressable style={styles.composerRoundButton} onPress={onNewConversation}>
+            <Pressable style={styles.composerRoundButton} onPress={onPickPhoto}>
               <Text style={styles.composerRoundButtonText}>＋</Text>
             </Pressable>
             <TextInput
@@ -167,18 +188,22 @@ export function CaptureScreen({
 function ChatTranscript({
   detail,
   latestGenerated,
+  streamingGenerated,
   pendingThought,
   pendingVoice,
   ttsStatusByGeneratedId,
   onReplayTts,
+  onStopTts,
   onReplayPendingVoice,
 }: {
   detail: ContextDetail | null;
   latestGenerated: GeneratedItem | null;
+  streamingGenerated: StreamingGeneratedItem | null;
   pendingThought: { text: string; startedAt: number } | null;
   pendingVoice: { uri: string; startedAt: number; intent: 'continue' | 'adjust' } | null;
   ttsStatusByGeneratedId: Record<string, 'idle' | 'loading' | 'ready' | 'error'>;
   onReplayTts: (item: GeneratedItem) => void;
+  onStopTts: () => void;
   onReplayPendingVoice: (uri: string) => void;
 }) {
   const [thinkingFrame, setThinkingFrame] = useState(0);
@@ -214,17 +239,24 @@ function ChatTranscript({
           {(item.parentQuestionsJson || []).slice(0, 2).map((question) => (
             <Text key={question} style={styles.chatResultQuestion}>{normalizeChineseText(question)}</Text>
           ))}
-          <Pressable style={styles.chatReplayButton} onPress={() => onReplayTts(item)}>
-            <Text style={styles.chatReplayButtonText}>
-              {ttsStatusByGeneratedId[item.id] === 'loading'
-                ? '正在生成语音…'
-                : ttsStatusByGeneratedId[item.id] === 'error'
-                  ? '重试语音'
-                  : latestGenerated?.id === item.id
-                    ? '↻ 重播最新'
-                    : '↻ 重播这一段'}
-            </Text>
-          </Pressable>
+          {(item as StreamingGeneratedItem).isStreaming ? null : (
+            <View style={styles.chatAudioActionRow}>
+              <Pressable style={styles.chatReplayButton} onPress={() => onReplayTts(item)}>
+                <Text style={styles.chatReplayButtonText}>
+                  {ttsStatusByGeneratedId[item.id] === 'loading'
+                    ? '正在生成语音…'
+                    : ttsStatusByGeneratedId[item.id] === 'error'
+                      ? '重试语音'
+                      : latestGenerated?.id === item.id
+                        ? '↻ 重播最新'
+                        : '↻ 重播这一段'}
+                </Text>
+              </Pressable>
+              <Pressable style={styles.chatReplayButton} onPress={onStopTts}>
+                <Text style={styles.chatReplayButtonText}>停止播放</Text>
+              </Pressable>
+            </View>
+          )}
         </View>
       </View>
     );
@@ -261,14 +293,16 @@ function ChatTranscript({
               </View>
             )}
           </View>
-          <View key={`pending-thinking-${pendingThought.startedAt}`} style={styles.chatRowAssistant}>
-            <View style={styles.thinkingBubble}>
-              <View style={styles.thinkingDot} />
-              <Text style={styles.thinkingText}>{pendingVoice ? 'coco 正在听和思考' : 'coco 正在思考'}{thinkingDots}</Text>
+          {streamingGenerated ? renderGeneratedItem(streamingGenerated) : (
+            <View key={`pending-thinking-${pendingThought.startedAt}`} style={styles.chatRowAssistant}>
+              <View style={styles.thinkingBubble}>
+                <View style={styles.thinkingDot} />
+                <Text style={styles.thinkingText}>coco 正在思考中{thinkingDots}</Text>
+              </View>
             </View>
-          </View>
+          )}
         </>
-      ) : null}
+      ) : streamingGenerated ? renderGeneratedItem(streamingGenerated) : null}
     </View>
   );
 }
@@ -458,6 +492,8 @@ export function SettingsScreen({
   storyStylePreference,
   selectedStoryStyleLabel,
   onChangeStoryStylePreference,
+  aiUpstreamPreference,
+  onSaveAiUpstreamPreference,
   backendUrlDraft,
   onChangeBackendUrlDraft,
   backendUrl,
@@ -474,6 +510,8 @@ export function SettingsScreen({
   storyStylePreference: StoryStylePreference;
   selectedStoryStyleLabel: string;
   onChangeStoryStylePreference: (value: StoryStylePreference) => void;
+  aiUpstreamPreference: AiUpstreamPreference;
+  onSaveAiUpstreamPreference: (value: AiUpstreamPreference) => void;
   backendUrlDraft: string;
   onChangeBackendUrlDraft: (value: string) => void;
   backendUrl: string;
@@ -482,7 +520,18 @@ export function SettingsScreen({
   onLogout: () => void;
   onBack: () => void;
 }) {
-  const [activeSettingsTab, setActiveSettingsTab] = useState<'home' | 'profile' | 'story' | 'connection'>('home');
+  const [activeSettingsTab, setActiveSettingsTab] = useState<'home' | 'profile' | 'story' | 'ai' | 'connection'>('home');
+  const [aiProviderDraft, setAiProviderDraft] = useState<AiUpstreamPreference['provider']>(aiUpstreamPreference.provider);
+  const [aiBaseUrlDraft, setAiBaseUrlDraft] = useState(aiUpstreamPreference.baseUrl);
+  const [aiApiKeyDraft, setAiApiKeyDraft] = useState(aiUpstreamPreference.apiKey);
+  const [aiModelDraft, setAiModelDraft] = useState(aiUpstreamPreference.model);
+
+  useEffect(() => {
+    setAiProviderDraft(aiUpstreamPreference.provider);
+    setAiBaseUrlDraft(aiUpstreamPreference.baseUrl);
+    setAiApiKeyDraft(aiUpstreamPreference.apiKey);
+    setAiModelDraft(aiUpstreamPreference.model);
+  }, [aiUpstreamPreference]);
 
   function SettingsTopBar({ title, onPressBack }: { title: string; onPressBack: () => void }) {
     return (
@@ -564,6 +613,60 @@ export function SettingsScreen({
     );
   }
 
+  if (activeSettingsTab === 'ai') {
+    const providerOptions: Array<{ value: AiUpstreamPreference['provider']; label: string; description: string }> = [
+      { value: 'default', label: '后端默认', description: '完全使用后端 .env 当前配置。' },
+      { value: 'openai', label: 'OpenAI', description: '选择 OpenAI 兼容接口；URL/Key/模型留空就用后端默认。' },
+      { value: 'anthropic', label: 'Anthropic', description: '选择 Anthropic Messages 接口；URL/Key/模型留空就用后端默认。' },
+    ];
+
+    return (
+      <View style={styles.settingsDetailPage}>
+        <SettingsTopBar title="AI 上游" onPressBack={() => setActiveSettingsTab('home')} />
+        <View style={styles.settingsDetailContent}>
+          <View style={styles.settingsInlinePanel}>
+            <Text style={styles.settingsPanelSubtitle}>上游选择会保存到后台账号设置。只选择 OpenAI/Anthropic、不填 URL/Key/模型时，会直接使用后端默认配置。</Text>
+            <View style={styles.aiProviderOptions}>
+              {providerOptions.map((option) => {
+                const isActive = aiProviderDraft === option.value;
+                return (
+                  <Pressable
+                    key={option.value}
+                    style={[styles.aiProviderCard, isActive ? styles.aiProviderCardActive : null]}
+                    onPress={() => setAiProviderDraft(option.value)}
+                  >
+                    <View style={styles.storyStyleHeader}>
+                      <Text style={[styles.storyStyleLabel, isActive ? styles.storyStyleLabelActive : null]}>{option.label}</Text>
+                      <Text style={[styles.storyStyleChip, isActive ? styles.storyStyleChipActive : null]}>{isActive ? '已选中' : '选择'}</Text>
+                    </View>
+                    <Text style={[styles.storyStyleDescription, isActive ? styles.storyStyleDescriptionActive : null]}>{option.description}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <Text style={styles.settingsFieldLabel}>Base URL（可留空）</Text>
+            <TextInput value={aiBaseUrlDraft} onChangeText={setAiBaseUrlDraft} autoCapitalize="none" autoCorrect={false} style={styles.settingsInput} placeholder="留空使用后端默认" placeholderTextColor="#9A9A9A" />
+            <Text style={styles.settingsFieldLabel}>API Key（可留空）</Text>
+            <TextInput value={aiApiKeyDraft} onChangeText={setAiApiKeyDraft} autoCapitalize="none" autoCorrect={false} secureTextEntry style={styles.settingsInput} placeholder="留空使用后端默认" placeholderTextColor="#9A9A9A" />
+            <Text style={styles.settingsFieldLabel}>模型（可留空）</Text>
+            <TextInput value={aiModelDraft} onChangeText={setAiModelDraft} autoCapitalize="none" autoCorrect={false} style={styles.settingsInput} placeholder={aiProviderDraft === 'anthropic' ? '例如 claude-sonnet-4-6' : '例如 gpt-5.4'} placeholderTextColor="#9A9A9A" />
+            <Pressable
+              style={styles.settingsPrimaryButton}
+              onPress={() => onSaveAiUpstreamPreference({
+                provider: aiProviderDraft,
+                baseUrl: aiBaseUrlDraft,
+                apiKey: aiApiKeyDraft,
+                model: aiModelDraft,
+              })}
+            >
+              <Text style={styles.settingsPrimaryButtonText}>保存 AI 上游</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    );
+  }
+
   if (activeSettingsTab === 'connection') {
     return (
       <View style={styles.settingsDetailPage}>
@@ -600,6 +703,7 @@ export function SettingsScreen({
       <View style={styles.settingsSectionHeader}><Text style={styles.settingsSectionHeaderText}>偏好</Text></View>
       <View style={styles.settingsListGroup}>
         <SettingsRow label="故事风格" value={selectedStoryStyleLabel} onPress={() => setActiveSettingsTab('story')} />
+        <SettingsRow label="AI 上游" value={aiUpstreamPreference.provider === 'default' ? '后端默认' : aiUpstreamPreference.provider} onPress={() => setActiveSettingsTab('ai')} />
       </View>
 
       <View style={styles.settingsSectionHeader}><Text style={styles.settingsSectionHeaderText}>设备</Text></View>

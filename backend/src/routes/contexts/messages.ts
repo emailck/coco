@@ -1,11 +1,19 @@
 import { FastifyPluginAsync } from 'fastify';
 import { prisma } from '../../lib/db';
 import { generateStoryFromIdeaDetailed } from '../../services/story-generator';
-import { mergeSessionStoryConfig, normalizeSessionStoryConfig } from '../../services/session-config';
+import { mergeSessionStoryConfig, normalizeSessionStoryConfig, withRuntimeAiUpstream } from '../../services/session-config';
 import { tryParseSlashCommand } from '../../services/slash-commands';
+import { buildSessionContextTurns } from '../../services/session-context';
+import { toRuntimeAiUpstream } from '../../services/ai-upstream-settings';
 
 function pickStyle(value: unknown) {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
+function pickPhotoMessageIds(value: unknown) {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === 'string' && Boolean(item.trim())).map((item) => item.trim()).slice(-3)
+    : [];
 }
 
 const contextMessagesRoute: FastifyPluginAsync = async (fastify) => {
@@ -16,18 +24,29 @@ const contextMessagesRoute: FastifyPluginAsync = async (fastify) => {
     }
 
     const { id } = request.params as { id: string };
-    const body = request.body as { role?: 'child' | 'parent' | 'system'; type?: 'text' | 'audio' | 'image'; text?: string; style?: string };
+    const body = request.body as { role?: 'child' | 'parent' | 'system'; type?: 'text' | 'audio' | 'image'; text?: string; style?: string; photoMessageIds?: string[]; aiUpstream?: unknown };
 
     const text = body?.text?.trim();
     const role = body?.role || 'child';
     const type = body?.type || 'text';
     const incomingStyle = pickStyle(body?.style);
+    const photoMessageIds = pickPhotoMessageIds(body?.photoMessageIds);
 
     if (!text) {
       return reply.status(400).send({ error: 'text is required' });
     }
 
-    const session = await prisma.creativeSession.findFirst({ where: { id, userId } });
+    const session = await prisma.creativeSession.findFirst({
+      where: { id, userId },
+      include: {
+        messages: {
+          orderBy: { createdAt: 'asc' },
+        },
+        generatedItems: {
+          orderBy: { createdAt: 'asc' },
+        },
+      },
+    });
     if (!session) {
       return reply.status(404).send({ error: 'context not found' });
     }
@@ -89,7 +108,21 @@ const contextMessagesRoute: FastifyPluginAsync = async (fastify) => {
       },
     });
 
-    const generation = await generateStoryFromIdeaDetailed(text, effectiveConfig);
+    const userSettings = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { aiUpstreamJson: true },
+    });
+    const baseGenerationConfig = mergeSessionStoryConfig(effectiveConfig, {
+      contextTurns: buildSessionContextTurns(session.messages, session.generatedItems),
+      referenceImages: session.messages
+        .filter((item) => photoMessageIds.includes(item.id) && item.type === 'image' && item.mediaUrl)
+        .map((item) => ({ path: item.mediaUrl as string, mimeType: item.rawText || undefined })),
+    });
+    const generationConfig = withRuntimeAiUpstream(
+      userSettings?.aiUpstreamJson ? { ...baseGenerationConfig, aiUpstream: toRuntimeAiUpstream(userSettings.aiUpstreamJson) } : baseGenerationConfig,
+      body?.aiUpstream,
+    );
+    const generation = await generateStoryFromIdeaDetailed(text, generationConfig);
     const story = generation.story;
 
     const generated = await prisma.generatedItem.create({

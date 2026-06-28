@@ -1,7 +1,8 @@
 import { FastifyPluginAsync } from 'fastify';
 import { prisma } from '../../lib/db';
 import { buildStoryOutputFromStoredItem, reviseStoryDetailed } from '../../services/story-generator';
-import { mergeSessionStoryConfig, normalizeSessionStoryConfig } from '../../services/session-config';
+import { mergeSessionStoryConfig, normalizeSessionStoryConfig, withRuntimeAiUpstream } from '../../services/session-config';
+import { toRuntimeAiUpstream } from '../../services/ai-upstream-settings';
 
 function pickStyle(value: unknown) {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;
@@ -15,7 +16,7 @@ const contextReviseRoute: FastifyPluginAsync = async (fastify) => {
     }
 
     const { id } = request.params as { id: string };
-    const body = request.body as { instruction?: string; style?: string };
+    const body = request.body as { instruction?: string; style?: string; aiUpstream?: unknown };
     const instruction = body?.instruction?.trim();
     const incomingStyle = pickStyle(body?.style);
 
@@ -55,7 +56,18 @@ const contextReviseRoute: FastifyPluginAsync = async (fastify) => {
       },
     });
 
-    const revision = await reviseStoryDetailed(currentStory, instruction, effectiveConfig);
+    const userSettings = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { aiUpstreamJson: true },
+    });
+    const revision = await reviseStoryDetailed(
+      currentStory,
+      instruction,
+      withRuntimeAiUpstream(
+        userSettings?.aiUpstreamJson ? { ...effectiveConfig, aiUpstream: toRuntimeAiUpstream(userSettings.aiUpstreamJson) } : effectiveConfig,
+        body?.aiUpstream,
+      ),
+    );
     const story = revision.story;
 
     const generated = await prisma.generatedItem.create({

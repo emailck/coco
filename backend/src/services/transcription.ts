@@ -1,10 +1,16 @@
 import { logInfo } from '../lib/logger';
+import { transcribeAudioWithAzure } from './azure-transcription';
 import { transcribeAudioLocally } from './local-transcription';
 import { transcribeAudioWithOpenAI } from './openai-transcription';
 
-export type TranscriptionProvider = 'local' | 'openai';
-export type TranscriptionMode = 'local-first' | 'openai-first';
+export type TranscriptionProvider = 'local' | 'openai' | 'azure';
+export type TranscriptionMode = 'local-first' | 'openai-first' | 'azure-first';
 export type TranscriptionStatus = 'success' | 'unavailable';
+
+type ProviderAttempt = {
+  provider: TranscriptionProvider;
+  transcribe: (savedPath: string) => Promise<string | null>;
+};
 
 export type TranscriptionResult = {
   transcript: string | null;
@@ -35,37 +41,51 @@ function unavailableResult(mode: TranscriptionMode): TranscriptionResult {
   };
 }
 
+function getTranscriptionMode(): TranscriptionMode {
+  if (process.env.TRANSCRIPTION_MODE === 'openai-first') {
+    return 'openai-first';
+  }
+
+  if (process.env.TRANSCRIPTION_MODE === 'azure-first') {
+    return 'azure-first';
+  }
+
+  return 'local-first';
+}
+
+function getProviderAttempts(mode: TranscriptionMode): ProviderAttempt[] {
+  if (mode === 'openai-first') {
+    return [
+      { provider: 'openai', transcribe: transcribeAudioWithOpenAI },
+      { provider: 'azure', transcribe: transcribeAudioWithAzure },
+      { provider: 'local', transcribe: transcribeAudioLocally },
+    ];
+  }
+
+  if (mode === 'azure-first') {
+    return [
+      { provider: 'azure', transcribe: transcribeAudioWithAzure },
+      { provider: 'local', transcribe: transcribeAudioLocally },
+      { provider: 'openai', transcribe: transcribeAudioWithOpenAI },
+    ];
+  }
+
+  return [
+    { provider: 'local', transcribe: transcribeAudioLocally },
+    { provider: 'azure', transcribe: transcribeAudioWithAzure },
+    { provider: 'openai', transcribe: transcribeAudioWithOpenAI },
+  ];
+}
+
 export async function transcribeAudio(savedPath: string): Promise<TranscriptionResult> {
-  const localFirst = process.env.TRANSCRIPTION_MODE !== 'openai-first';
-  const mode: TranscriptionMode = localFirst ? 'local-first' : 'openai-first';
+  const mode = getTranscriptionMode();
 
-  if (localFirst) {
-    const local = await transcribeAudioLocally(savedPath);
-    if (local) {
-      logInfo('transcription', 'using local transcription result');
-      return successResult(local, 'local', mode);
+  for (const attempt of getProviderAttempts(mode)) {
+    const transcript = await attempt.transcribe(savedPath);
+    if (transcript) {
+      logInfo('transcription', `using ${attempt.provider} transcription result`);
+      return successResult(transcript, attempt.provider, mode);
     }
-
-    const upstream = await transcribeAudioWithOpenAI(savedPath);
-    if (upstream) {
-      logInfo('transcription', 'using openai transcription result');
-      return successResult(upstream, 'openai', mode);
-    }
-
-    logInfo('transcription', 'no transcription result');
-    return unavailableResult(mode);
-  }
-
-  const upstream = await transcribeAudioWithOpenAI(savedPath);
-  if (upstream) {
-    logInfo('transcription', 'using openai transcription result');
-    return successResult(upstream, 'openai', mode);
-  }
-
-  const local = await transcribeAudioLocally(savedPath);
-  if (local) {
-    logInfo('transcription', 'using local transcription result');
-    return successResult(local, 'local', mode);
   }
 
   logInfo('transcription', 'no transcription result');

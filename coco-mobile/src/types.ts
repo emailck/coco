@@ -29,6 +29,24 @@ export type GeneratedItem = {
   createdAt: string;
 };
 
+export type StreamingGeneratedItem = GeneratedItem & {
+  isStreaming?: boolean;
+};
+
+export type StoryStreamData =
+  | { type: 'title'; text: string }
+  | { type: 'summary'; text: string }
+  | { type: 'sentence'; text: string }
+  | { type: 'question'; text: string }
+  | { type: 'done' };
+
+export type StoryStreamDone = {
+  messageId: string;
+  generatedId: string;
+  title: string;
+  storyProvider: 'openai' | 'anthropic' | 'fallback' | null;
+};
+
 export type ContextDetail = {
   session: {
     id: string;
@@ -44,20 +62,27 @@ export type ContextDetail = {
   generatedItems: GeneratedItem[];
 };
 
+export type UploadImageResult = {
+  contextId: string;
+  messageId: string;
+  filename: string;
+  mimeType: string;
+};
+
 export type UploadAudioResult = {
   contextId: string;
   generatedId: string | null;
   transcript: string | null;
   transcriptionStatus: 'success' | 'unavailable';
-  transcriptionProvider: 'local' | 'openai' | null;
+  transcriptionProvider: 'local' | 'openai' | 'azure' | null;
   storyStatus: 'generated' | 'skipped';
-  storyProvider: 'openai' | 'fallback' | null;
+  storyProvider: 'openai' | 'anthropic' | 'fallback' | null;
   intent: 'continue' | 'adjust';
 };
 
 export type ReviseResult = {
   generatedId: string;
-  storyProvider: 'openai' | 'fallback' | null;
+  storyProvider: 'openai' | 'anthropic' | 'fallback' | null;
   revisionApplied: boolean;
 };
 
@@ -83,9 +108,19 @@ export type StoryStylePreference =
   | 'fairy'
   | 'fantasy_adventure'
   | 'science'
+  | 'popular_science'
   | 'animal_friends'
   | 'life_growth'
   | 'bedtime';
+
+export type AiUpstreamProviderPreference = 'default' | 'openai' | 'anthropic';
+
+export type AiUpstreamPreference = {
+  provider: AiUpstreamProviderPreference;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+};
 
 export type PendingAudioRetry = {
   filename: string;
@@ -94,6 +129,8 @@ export type PendingAudioRetry = {
   contextId?: string;
   intent: AudioIntent;
   style?: string | null;
+  aiUpstream?: unknown;
+  photoMessageIds?: string[];
 };
 
 export type RecordingTarget = {
@@ -103,4 +140,6 @@ export type RecordingTarget = {
   title: string;
   bannerMessage: string;
   storyStyle?: string | null;
+  aiUpstream?: unknown;
+  photoMessageIds?: string[];
 };

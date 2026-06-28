@@ -1,6 +1,8 @@
+import fs from 'node:fs';
 import { logError, logInfo } from '../lib/logger';
 import type { StoryOutput } from './story-generator';
-import type { SessionStoryConfig } from './session-config';
+import type { SessionStoryConfig, StoryReferenceImage } from './session-config';
+import { formatSessionContextTurns } from './session-context';
 
 function buildStyleInstruction(style?: string) {
   if (!style) {
@@ -19,6 +21,10 @@ function buildStyleInstruction(style?: string) {
     return '整体偏科幻启蒙：出现机器人、星球、飞船、未来想象，但表达要具体易懂，适合孩子。';
   }
 
+  if (style === '科普') {
+    return '整体偏科普故事：围绕自然、身体、宇宙、生活常识或简单科学原理展开，把知识点讲准确、具体、容易懂，同时保留故事感和童趣。';
+  }
+
   if (style === '动物朋友') {
     return '整体偏动物朋友：小动物做主角，突出友谊、陪伴、互相帮助和被理解的感觉。';
   }
@@ -32,6 +38,35 @@ function buildStyleInstruction(style?: string) {
   }
 
   return `当前故事风格偏向：${style}。请围绕这个风格组织语气、意象和情节，同时保持适合儿童。`;
+}
+
+
+function buildImageDataUrl(image: StoryReferenceImage) {
+  try {
+    if (!image.path || !fs.existsSync(image.path)) return null;
+    const mimeType = image.mimeType || (image.path.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg');
+    const base64 = fs.readFileSync(image.path).toString('base64');
+    return 'data:' + mimeType + ';base64,' + base64;
+  } catch (error) {
+    logError('openai-story-generator', 'failed to read reference image', error);
+    return null;
+  }
+}
+
+function buildReferenceImageInstruction(images?: StoryReferenceImage[]) {
+  if (!images?.length) return '';
+  return '- 用户这次附带了一张或多张照片。请先理解照片里的主体、场景、颜色、动作和可见文字，再结合孩子输入生成故事；不要凭空断言照片里看不清的身份、隐私或地点。';
+}
+
+function buildOpenAIUserContent(prompt: string, images?: StoryReferenceImage[]) {
+  const imageParts = (images || [])
+    .slice(-3)
+    .map(buildImageDataUrl)
+    .filter((item): item is string => Boolean(item))
+    .map((imageUrl) => ({ type: 'image_url', image_url: { url: imageUrl } }));
+
+  if (imageParts.length === 0) return prompt;
+  return [{ type: 'text', text: prompt }, ...imageParts];
 }
 
 function buildLengthInstruction(length?: SessionStoryConfig['length']) {
@@ -50,15 +85,17 @@ export async function generateStoryFromIdeaWithOpenAI(
   idea: string,
   config: SessionStoryConfig = {},
 ): Promise<StoryOutput | null> {
-  const baseUrl = process.env.OPENAI_BASE_URL;
-  const apiKey = process.env.OPENAI_API_KEY;
-  const model = process.env.OPENAI_MODEL || 'gpt-5.4';
+  const upstream = config.aiUpstream?.provider === 'openai' ? config.aiUpstream : undefined;
+  const baseUrl = upstream?.baseUrl || process.env.OPENAI_BASE_URL;
+  const apiKey = upstream?.apiKey || process.env.OPENAI_API_KEY;
+  const model = upstream?.model || process.env.OPENAI_MODEL || 'gpt-5.4';
 
   if (!baseUrl || !apiKey) {
     logInfo('openai-story-generator', 'missing env, skip upstream');
     return null;
   }
 
+  const historyBlock = formatSessionContextTurns(config.contextTurns);
   const prompt = `你是一个“儿童私人宇宙共创产品”的后端生成器。你的任务不是替孩子写作文，也不是把孩子的想法成人化，而是：接住孩子刚刚冒出来的灵感，保留它原有的奇怪感、童真感和未完成感，帮它长出第一层作品。
 
 请严格返回 JSON：
@@ -85,9 +122,13 @@ export async function generateStoryFromIdeaWithOpenAI(
 - 不要作文腔
 - ${buildLengthInstruction(config.length)}
 - ${buildStyleInstruction(config.style)}
+${buildReferenceImageInstruction(config.referenceImages)}
 - parentQuestions 温和，不分析孩子
 - universeHints.likelyAssetType 从 character / creature / place / rule / story 中选一个
+- 如果提供了同一创作线的历史上下文，本次必须接着历史设定、人物、地点和上一版故事推进，不要把本次输入当成全新的无关故事
 ${config.systemPrompt ? `- 额外系统提示词要求：${config.systemPrompt}` : ''}
+
+${historyBlock ? `同一创作线历史上下文（按时间顺序）：\n${historyBlock}\n` : ''}
 
 孩子灵感：${idea}`;
 
@@ -107,7 +148,7 @@ ${config.systemPrompt ? `- 额外系统提示词要求：${config.systemPrompt}`
         model,
         messages: [
           { role: 'system', content: 'You generate structured JSON for a children private universe creativity product. Always write Chinese text in Simplified Chinese, never Traditional Chinese.' },
-          { role: 'user', content: prompt },
+          { role: 'user', content: buildOpenAIUserContent(prompt, config.referenceImages) },
         ],
         temperature: 0.8,
         response_format: { type: 'json_object' },
@@ -151,9 +192,10 @@ export async function reviseStoryWithOpenAI(
   instruction: string,
   config: SessionStoryConfig = {},
 ): Promise<StoryOutput | null> {
-  const baseUrl = process.env.OPENAI_BASE_URL;
-  const apiKey = process.env.OPENAI_API_KEY;
-  const model = process.env.OPENAI_MODEL || 'gpt-5.4';
+  const upstream = config.aiUpstream?.provider === 'openai' ? config.aiUpstream : undefined;
+  const baseUrl = upstream?.baseUrl || process.env.OPENAI_BASE_URL;
+  const apiKey = upstream?.apiKey || process.env.OPENAI_API_KEY;
+  const model = upstream?.model || process.env.OPENAI_MODEL || 'gpt-5.4';
 
   if (!baseUrl || !apiKey) {
     logInfo('openai-story-generator', 'missing env, skip upstream revision');

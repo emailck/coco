@@ -133,6 +133,7 @@ export async function stopAndUploadRecorderFlow({
       contextId: currentTarget.contextId,
       intent: currentTarget.intent,
       style: currentTarget.storyStyle,
+      photoMessageIds: currentTarget.photoMessageIds,
     });
   } catch (error) {
     if (!(error instanceof Error && error.message === 'unauthorized') && !handedToUpload) {

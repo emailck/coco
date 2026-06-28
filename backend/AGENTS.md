@@ -11,7 +11,13 @@
 - Stable backend startup must allow `.env` to override stale Windows system environment variables.
 - `scripts/run_backend_with_logs.cmd` must keep `DOTENV_CONFIG_OVERRIDE=true`; otherwise global `OPENAI_*` variables can override the Codex-compatible key and cause `401 INVALID_API_KEY`.
 - Story generation should use the OpenAI provider when configured correctly; fallback output is only a degradation path, not proof that generation is healthy.
-- Local faster-whisper transcription uses a warmed worker by default; keep `backend/README.md` current when changing worker, model, timeout, or fallback behavior.
+- Story generation supports both OpenAI-compatible and Anthropic Messages API upstreams; keep provider selection docs current when changing `STORY_AI_PROVIDER`, `OPENAI_*`, or `ANTHROPIC_*`.
+- Photo-assisted story generation stores image messages through `/media/upload-image`; follow-up text or voice can pass `photoMessageIds`, and image understanding must prefer OpenAI-compatible vision because Anthropic fallback is not wired for image payloads here.
+- Account-level AI upstream preferences are stored in `User.aiUpstreamJson`; empty URL/key/model fields must fall back to backend `.env` defaults instead of overriding them.
+- Continuing an existing creative session must pass that session's recent messages and generated story results into story generation so follow-up input expands the same story instead of starting over.
+- Existing-session text continuation and voice continuation expose NDJSON streaming endpoints; keep streaming API docs current when changing event names, fallback behavior, or non-streaming exceptions.
+- Local faster-whisper transcription uses a warmed worker by default; Azure Speech is an optional upstream provider; keep `backend/README.md` current when changing worker, model, timeout, provider order, or fallback behavior.
+- Azure Speech file transcription expects mobile m4a/aac to be transcoded through ffmpeg to 16kHz mono PCM wav before SDK recognition.
 
 ## Work Guidance
 - Prefer `npm run dev:stable` for LAN/mobile testing so port cleanup, TypeScript build, background startup, and health check run consistently.

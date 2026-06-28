@@ -1,11 +1,19 @@
 import { FastifyPluginAsync } from 'fastify';
 import { prisma } from '../../lib/db';
 import { generateStoryFromIdeaDetailed } from '../../services/story-generator';
-import { normalizeSessionStoryConfig, mergeSessionStoryConfig } from '../../services/session-config';
+import { normalizeSessionStoryConfig, mergeSessionStoryConfig, withRuntimeAiUpstream } from '../../services/session-config';
 import { tryParseSlashCommand } from '../../services/slash-commands';
+import { toRuntimeAiUpstream } from '../../services/ai-upstream-settings';
+import { buildSessionContextTurns } from '../../services/session-context';
 
 function pickStyle(value: unknown) {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
+function pickPhotoMessageIds(value: unknown) {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === 'string' && Boolean(item.trim())).map((item) => item.trim()).slice(-3)
+    : [];
 }
 
 const contextsRoute: FastifyPluginAsync = async (fastify) => {
@@ -43,16 +51,18 @@ const contextsRoute: FastifyPluginAsync = async (fastify) => {
         return reply.status(401).send({ error: 'unauthorized' });
       }
 
-      const body = request.body as { childId?: string; text?: string; style?: string };
+      const body = request.body as { childId?: string; text?: string; style?: string; photoMessageIds?: string[]; aiUpstream?: unknown };
       const childId = body?.childId?.trim() || 'default-child';
       const text = body?.text?.trim();
       const style = pickStyle(body?.style);
+      const photoMessageIds = pickPhotoMessageIds(body?.photoMessageIds);
 
       if (!text) {
         return reply.status(400).send({ error: 'text is required' });
       }
 
       const initialConfig = mergeSessionStoryConfig(normalizeSessionStoryConfig(null), { style });
+      const runtimeConfig = withRuntimeAiUpstream(initialConfig, body?.aiUpstream);
       const command = tryParseSlashCommand(text, initialConfig);
       if (command) {
         const context = await prisma.creativeSession.create({
@@ -84,7 +94,33 @@ const contextsRoute: FastifyPluginAsync = async (fastify) => {
         };
       }
 
-      const generation = await generateStoryFromIdeaDetailed(text, initialConfig);
+      const userSettings = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { aiUpstreamJson: true },
+      });
+      const referenceMessages = photoMessageIds.length
+        ? await prisma.message.findMany({
+            where: {
+              id: { in: photoMessageIds },
+              type: 'image',
+              context: { userId },
+            },
+          })
+        : [];
+      const generationConfig = {
+        ...runtimeConfig,
+        referenceImages: referenceMessages
+          .filter((item) => item.mediaUrl)
+          .map((item) => ({ path: item.mediaUrl as string, mimeType: item.rawText || undefined })),
+        contextTurns: buildSessionContextTurns(referenceMessages, []),
+      };
+      const generation = await generateStoryFromIdeaDetailed(
+        text,
+        withRuntimeAiUpstream(
+          userSettings?.aiUpstreamJson ? { ...generationConfig, aiUpstream: toRuntimeAiUpstream(userSettings.aiUpstreamJson) } : generationConfig,
+          body?.aiUpstream,
+        ),
+      );
       const story = generation.story;
 
       const context = await prisma.creativeSession.create({

@@ -13,6 +13,7 @@
 - context 详情 / 今日作品查看
 - 文字续写
 - 录音续写
+- 照片辅助故事生成
 - 失败语音的直接重试
 
 ## 本地启动
@@ -71,6 +72,7 @@ npm start
 - context 列表读取
 - 文字续写
 - 录音续写
+- 添加照片后再输入文字/语音生成故事
 - 上传失败后的直接重试
 
 
@@ -84,6 +86,35 @@ npm run android:install-installable
 ```
 
 详细坑点和排障记录见 `ANDROID_BUILD_NOTES.md`。
+
+## 流式故事和逐句语音
+
+当前移动端在已有会话里发送文字时，优先调用 backend 的 `/contexts/:id/messages/stream`；发送语音继续创作时，优先调用 `/media/upload-audio/stream`：
+
+- 后端按 `title / summary / sentence / question / done` 的 NDJSON 事件返回。
+- 语音流式链路会先返回转写文本，再逐句返回故事内容。
+- 每收到一个 `sentence`，聊天区立即追加这一句。
+- 每个完整句子会单独请求 `/media/tts`，并按队列逐句播放，避免后一句打断前一句。
+- 创建全新文字会话和调整结果仍保留旧的非流式链路。
+
+## 照片辅助故事
+
+主对话输入栏左侧 `＋` 会打开相册选择图片。移动端先调用 `/media/upload-image` 保存照片消息；下一次发送文字或语音时，会把照片消息 id 带给后端，后端用 OpenAI 视觉能力理解照片并结合孩子输入生成故事。
+
+依赖：
+- `expo-image-picker`
+- iOS / Android 相册权限
+
+当前交互是“先选照片，再说/写一句”；照片不会单独触发生成。
+
+## AI 上游设置
+
+设置页里的“AI 上游”保存到 backend 账号设置，不只存在手机本地。
+
+- 选择“后端默认”：完全使用 backend `.env`。
+- 选择“OpenAI”：使用 OpenAI 兼容故事上游；Base URL、API Key、模型留空时继续使用 backend 默认 `OPENAI_*`。
+- 选择“Anthropic”：使用 Anthropic Messages API；Base URL、API Key、模型留空时继续使用 backend 默认 `ANTHROPIC_*`。
+- 空字段不要当成覆盖值发送；后端会忽略空 URL、Key 和模型。
 
 ## 当前说明
 

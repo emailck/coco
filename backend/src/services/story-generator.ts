@@ -19,7 +19,7 @@ export type StoryOutput = {
   };
 };
 
-export type StoryGenerationProvider = 'openai' | 'fallback';
+export type StoryGenerationProvider = 'openai' | 'anthropic' | 'fallback';
 
 export type StoryGenerationResult = {
   provider: StoryGenerationProvider;
@@ -55,16 +55,24 @@ export function buildStoryOutputFromStoredItem(item: StoredStoryLike): StoryOutp
 }
 
 function buildFallbackMicroStory(idea: string, config: SessionStoryConfig) {
+  const photoLead = config.referenceImages?.length ? '孩子还添加了一张照片，虽然当前离线故事无法真正看清照片细节，但这一版会把它当作故事灵感的一部分。' : '';
+  const latestAssistantTurn = [...(config.contextTurns ?? [])].reverse().find((turn) => turn.role === 'assistant');
+  if (latestAssistantTurn) {
+    const styleLead = config.style ? `这次仍然保持“${config.style}”的感觉。` : '';
+    const promptLead = config.systemPrompt ? `额外要求是：${config.systemPrompt}。` : '';
+    return `${photoLead}${styleLead}${promptLead}接着前面的故事，孩子又补充说：“${idea.trim()}”。于是上一版里已经出现的角色和秘密没有消失，而是继续往前长了一小步。${latestAssistantTurn.text.slice(0, 140)}新的这一句像一把小钥匙，让故事知道：现在不是重新开始，而是继续打开那扇还没完全看清的门。`;
+  }
+
   const styleLead = config.style ? `这次想要更偏“${config.style}”的感觉。` : '';
   const promptLead = config.systemPrompt ? `额外要求是：${config.systemPrompt}。` : '';
   const base = `那天晚上，他一直看着窗外的天空。爸爸说，太阳也会有结束的一天，只是那已经是非常非常久以后了。可他还是有点难过，因为连最亮的东西都会熄灭。
 
 后来爸爸又说，也许以后人可以变成机器人，不再害怕死亡。他一下子安静下来，开始想，如果自己真的换上一副新的身体，是不是就可以在太阳熄灭之前坐上飞船，去别的星球继续看光？也许宇宙不是在告诉他“总会结束”，而是在问：你想不想先出发？`;
 
-  const styled = `${styleLead}${promptLead}${base}`.trim();
+  const styled = `${photoLead}${styleLead}${promptLead}${base}`.trim();
 
   if (config.length === 'short') {
-    return `${styleLead}${promptLead}他一边走一边回头看，月亮也跟着挪了一点。起初他有点怕，后来又觉得，也许不是月亮在追人，而是它怕自己把谁跟丢了。`.trim();
+    return `${photoLead}${styleLead}${promptLead}他一边走一边回头看，月亮也跟着挪了一点。起初他有点怕，后来又觉得，也许不是月亮在追人，而是它怕自己把谁跟丢了。`.trim();
   }
 
   if (config.length === 'long') {
@@ -78,17 +86,21 @@ function buildFallbackMicroStory(idea: string, config: SessionStoryConfig) {
 
 function fallbackStory(idea: string, config: SessionStoryConfig = {}): StoryOutput {
   const cleaned = idea.trim();
+  const latestAssistantTurn = [...(config.contextTurns ?? [])].reverse().find((turn) => turn.role === 'assistant');
+  const latestTitle = latestAssistantTurn?.text.match(/《(.+?)》/)?.[1];
   const title = cleaned.includes('龙')
     ? '操场下面的呼吸声'
     : cleaned.includes('机器人')
       ? '机器人老师今天没有眨眼'
       : cleaned.includes('死亡') || cleaned.includes('星球')
         ? '在太阳熄灭之前出发'
+        : latestTitle
+          ? `${latestTitle}（继续）`
         : '今天长出来的小故事';
 
   return {
     title,
-    sparkSummary: `这条灵感把熟悉的生活场景和一个不普通的问题连在了一起，天然带着故事感。${config.style ? `当前风格：${config.style}。` : ''}${config.systemPrompt ? `额外提示：${config.systemPrompt}。` : ''}原始灵感：${cleaned}`,
+    sparkSummary: `${latestAssistantTurn ? '这次是在同一条创作线里接着前文继续展开。' : '这条灵感把熟悉的生活场景和一个不普通的问题连在了一起，天然带着故事感。'}${config.style ? `当前风格：${config.style}。` : ''}${config.systemPrompt ? `额外提示：${config.systemPrompt}。` : ''}原始灵感：${cleaned}`,
     seedCard: {
       genre: config.style || '科幻 / 宇宙 / 成长',
       protagonist: '一个正在认真思考宇宙和未来身体的孩子',
@@ -164,10 +176,10 @@ function fallbackRevisedStory(
 
 export async function generateStoryFromIdeaDetailed(idea: string, config: SessionStoryConfig = {}): Promise<StoryGenerationResult> {
   const upstream = await generateStoryWithProvider(idea, config);
-  if (upstream.provider === 'openai' && upstream.story) {
-    logInfo('story-generator', 'using openai provider', { title: upstream.story.title });
+  if (upstream.provider !== 'fallback' && upstream.story) {
+    logInfo('story-generator', `using ${upstream.provider} provider`, { title: upstream.story.title });
     return {
-      provider: 'openai',
+      provider: upstream.provider,
       story: upstream.story,
     };
   }
@@ -191,10 +203,10 @@ export async function reviseStoryDetailed(
   config: SessionStoryConfig = {},
 ): Promise<StoryGenerationResult> {
   const upstream = await reviseStoryWithProvider(currentStory, instruction, config);
-  if (upstream.provider === 'openai' && upstream.story) {
-    logInfo('story-generator', 'using openai revision provider', { title: upstream.story.title });
+  if (upstream.provider !== 'fallback' && upstream.story) {
+    logInfo('story-generator', `using ${upstream.provider} revision provider`, { title: upstream.story.title });
     return {
-      provider: 'openai',
+      provider: upstream.provider,
       story: upstream.story,
     };
   }

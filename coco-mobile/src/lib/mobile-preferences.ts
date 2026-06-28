@@ -1,8 +1,14 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { StoryStylePreference } from '../types';
+import type { AiUpstreamPreference, StoryStylePreference } from '../types';
 
 export const STORY_STYLE_PREFERENCE_STORAGE_KEY = 'coco.mobile.storyStylePreference';
 export const DEFAULT_STORY_STYLE_PREFERENCE: StoryStylePreference = 'auto';
+export const DEFAULT_AI_UPSTREAM_PREFERENCE: AiUpstreamPreference = {
+  provider: 'default',
+  baseUrl: '',
+  apiKey: '',
+  model: '',
+};
 
 export async function loadStoryStylePreference() {
   const raw = await AsyncStorage.getItem(STORY_STYLE_PREFERENCE_STORAGE_KEY);
@@ -12,6 +18,7 @@ export async function loadStoryStylePreference() {
     raw === 'fairy' ||
     raw === 'fantasy_adventure' ||
     raw === 'science' ||
+    raw === 'popular_science' ||
     raw === 'animal_friends' ||
     raw === 'life_growth' ||
     raw === 'bedtime'

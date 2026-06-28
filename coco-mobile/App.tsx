@@ -1,6 +1,7 @@
 import { createAudioPlayer, RecordingPresets, setAudioModeAsync, useAudioRecorder, useAudioRecorderState } from 'expo-audio';
 import { StatusBar } from 'expo-status-bar';
-import { cacheDirectory, EncodingType, writeAsStringAsync } from 'expo-file-system/legacy';
+import { cacheDirectory, EncodingType, readAsStringAsync, writeAsStringAsync } from 'expo-file-system/legacy';
+import * as ImagePicker from 'expo-image-picker';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -15,19 +16,30 @@ import {
   uploadAudioPayloadFlow,
 } from './src/hooks/useRecorderFlow';
 import { DEFAULT_BACKEND_URL } from './src/lib/mobile-config';
-import { DEFAULT_STORY_STYLE_PREFERENCE, loadStoryStylePreference, saveStoryStylePreference } from './src/lib/mobile-preferences';
+import { backendNdjson } from './src/lib/mobile-backend';
+import {
+  DEFAULT_AI_UPSTREAM_PREFERENCE,
+  DEFAULT_STORY_STYLE_PREFERENCE,
+  loadStoryStylePreference,
+  saveStoryStylePreference,
+} from './src/lib/mobile-preferences';
 import { getStoryStyleOption, getStoryStylePromptValue } from './src/lib/story-style';
 import { styles } from './src/styles/mobileStyles';
 import type {
   AudioIntent,
+  AiUpstreamPreference,
   BannerState,
   ComposerMode,
   GeneratedItem,
   PendingAudioRetry,
   RecordingTarget,
   ReviseResult,
+  StoryStreamData,
+  StoryStreamDone,
   StoryStylePreference,
+  StreamingGeneratedItem,
   UploadAudioResult,
+  UploadImageResult,
   WorkspaceScreen,
 } from './src/types';
 
@@ -54,8 +66,11 @@ function AppContent() {
   const [isSubmittingText, setIsSubmittingText] = useState(false);
   const [pendingThought, setPendingThought] = useState<{ text: string; startedAt: number } | null>(null);
   const [pendingVoice, setPendingVoice] = useState<{ uri: string; startedAt: number; intent: AudioIntent } | null>(null);
+  const [selectedPhoto, setSelectedPhoto] = useState<{ uri: string; messageId?: string; contextId?: string; mimeType?: string } | null>(null);
+  const [streamingGenerated, setStreamingGenerated] = useState<StreamingGeneratedItem | null>(null);
   const [isAdjustingText, setIsAdjustingText] = useState(false);
   const [isUploadingAudio, setIsUploadingAudio] = useState(false);
+  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [recordingTarget, setRecordingTarget] = useState<RecordingTarget | null>(null);
   const [pendingAudioRetry, setPendingAudioRetry] = useState<PendingAudioRetry | null>(null);
   const [banner, setBanner] = useState<BannerState>(null);
@@ -63,8 +78,12 @@ function AppContent() {
   const [displayNameDraft, setDisplayNameDraft] = useState('');
   const [isSavingDisplayName, setIsSavingDisplayName] = useState(false);
   const [storyStylePreference, setStoryStylePreference] = useState<StoryStylePreference>(DEFAULT_STORY_STYLE_PREFERENCE);
+  const [aiUpstreamPreference, setAiUpstreamPreference] = useState<AiUpstreamPreference>(DEFAULT_AI_UPSTREAM_PREFERENCE);
   const audioPlayerRef = useRef<ReturnType<typeof createAudioPlayer> | null>(null);
-  const ttsAudioUriByGeneratedId = useRef<Record<string, string>>({});
+  const ttsAudioUriByGeneratedId = useRef<Record<string, { uri?: string; speechText: string; segmentUris?: string[]; segmentUriPromises?: Array<Promise<string | null>> }>>({});
+  const sentenceTtsQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const streamingSentenceAudioRef = useRef<{ text: string; uris: string[]; promises: Array<Promise<string | null>> }>({ text: '', uris: [], promises: [] });
+  const playbackGenerationRef = useRef(0);
   const pendingAutoplayGeneratedIdRef = useRef<string | null>(null);
   const previousAuthUserIdRef = useRef<string | null>(null);
   const selectedStoryStyle = useMemo(() => getStoryStyleOption(storyStylePreference), [storyStylePreference]);
@@ -78,9 +97,12 @@ function AppContent() {
     setContinueText('');
     setAdjustText('');
     setNewIdea('');
+    setSelectedPhoto(null);
     pendingAutoplayGeneratedIdRef.current = null;
     setPendingThought(null);
     setPendingVoice(null);
+    setStreamingGenerated(null);
+    streamingSentenceAudioRef.current = { text: '', uris: [], promises: [] };
   }, []);
 
   const auth = useAuthSession({
@@ -158,6 +180,7 @@ function AppContent() {
     if (nextAuthUserId && previousAuthUserId !== nextAuthUserId) {
       setWorkspaceScreen('capture');
       setPendingAudioRetry(null);
+      setSelectedPhoto(null);
     }
   }, [authUser?.id]);
 
@@ -178,18 +201,47 @@ function AppContent() {
     void restoreStoryStylePreference();
   }, []);
 
+  useEffect(() => {
+    async function loadBackendAiUpstreamPreference() {
+      if (!authToken || !authUser) {
+        setAiUpstreamPreference(DEFAULT_AI_UPSTREAM_PREFERENCE);
+        return;
+      }
+
+      try {
+        const result = await authorizedJson<{ aiUpstream: AiUpstreamPreference }>('/settings/ai-upstream');
+        setAiUpstreamPreference({ ...DEFAULT_AI_UPSTREAM_PREFERENCE, ...result.aiUpstream });
+      } catch (error) {
+        if (error instanceof Error && error.message === 'unauthorized') return;
+        setAiUpstreamPreference(DEFAULT_AI_UPSTREAM_PREFERENCE);
+      }
+    }
+
+    void loadBackendAiUpstreamPreference();
+  }, [authToken, authUser?.id]);
+
   const latestGenerated = detail?.generatedItems?.[detail.generatedItems.length - 1] ?? null;
   const selectedSummary = selectedContextId ? contexts.find((item) => item.id === selectedContextId) ?? null : null;
 
 
   function getGeneratedSpeechText(item: GeneratedItem) {
     const questions = (item.parentQuestionsJson || []).slice(0, 2).map((question, index) => `问题${index + 1}：${question}`);
-    return [item.title ? `标题：${item.title}` : null, item.microStory || item.sparkSummary, ...questions]
+    const storyText = item.microStory || item.sparkSummary;
+    return [item.title ? `标题：${item.title}` : null, storyText, ...questions]
       .filter(Boolean)
       .join('。');
   }
 
-  async function playAudioUri(uri: string) {
+  function hasGeneratedSpeechBody(item: GeneratedItem) {
+    return Boolean((item.microStory || item.sparkSummary || '').trim());
+  }
+
+  function sleep(ms: number) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  async function playAudioUri(uri: string, waitUntilFinished = false) {
+    const playbackGeneration = playbackGenerationRef.current;
     await setAudioModeAsync({
       allowsRecording: false,
       playsInSilentMode: true,
@@ -197,9 +249,21 @@ function AppContent() {
       shouldPlayInBackground: false,
     });
     const player = audioPlayerRef.current ?? createAudioPlayer(null, { keepAudioSessionActive: true });
+    if (playbackGeneration !== playbackGenerationRef.current) return;
     audioPlayerRef.current = player;
     player.replace({ uri });
     player.play();
+
+    if (waitUntilFinished) {
+      const startedAt = Date.now();
+      while (Date.now() - startedAt < 120000) {
+        await sleep(300);
+        if (playbackGeneration !== playbackGenerationRef.current) return;
+        const status = player.currentStatus;
+        if (status.didJustFinish) return;
+        if (status.duration > 0 && status.currentTime >= status.duration - 0.15) return;
+      }
+    }
   }
 
   async function playPendingVoice(uri: string) {
@@ -212,17 +276,45 @@ function AppContent() {
 
   async function speakGeneratedItem(item: GeneratedItem, autoplay = false) {
     if (ttsStatusByGeneratedId[item.id] === 'loading') return;
+    const playbackGeneration = playbackGenerationRef.current;
 
-    const cachedUri = ttsAudioUriByGeneratedId.current[item.id];
-    if (cachedUri) {
-      await playAudioUri(cachedUri);
+    const text = getGeneratedSpeechText(item);
+    const cached = ttsAudioUriByGeneratedId.current[item.id];
+    const cachedMatchesFullSpeech = cached?.speechText === text;
+    const cachedMatchesStoryBody = Boolean(cached && cached.speechText === (item.microStory || item.sparkSummary || ''));
+    if (cached && (cachedMatchesFullSpeech || cachedMatchesStoryBody)) {
+      if (cached.segmentUriPromises?.length) {
+        const uris: string[] = [];
+        for (const uriPromise of cached.segmentUriPromises) {
+          const uri = await uriPromise;
+          if (playbackGeneration !== playbackGenerationRef.current) return;
+          if (uri) {
+            uris.push(uri);
+            await playAudioUri(uri, true);
+          }
+        }
+        cached.segmentUris = uris;
+        cached.uri = uris[0];
+      } else if (cached.segmentUris?.length) {
+        for (const uri of cached.segmentUris) {
+          if (playbackGeneration !== playbackGenerationRef.current) return;
+          await playAudioUri(uri, true);
+        }
+      } else if (cached.uri) {
+        await playAudioUri(cached.uri);
+      }
       setTtsStatusByGeneratedId((prev) => ({ ...prev, [item.id]: 'ready' }));
+      return;
+    }
+
+    if (!hasGeneratedSpeechBody(item)) {
+      setTtsStatusByGeneratedId((prev) => ({ ...prev, [item.id]: 'error' }));
+      setBanner({ tone: autoplay ? 'info' : 'warning', message: '语音还没生成：这条结果只有标题，缺少正文。' });
       return;
     }
 
     setTtsStatusByGeneratedId((prev) => ({ ...prev, [item.id]: 'loading' }));
     try {
-      const text = getGeneratedSpeechText(item);
       const tts = await authorizedJson<{
         ok: boolean;
         ttsStatus: 'success' | 'unavailable';
@@ -242,7 +334,8 @@ function AppContent() {
       const extension = tts.format || 'wav';
       const uri = `${cacheDirectory || ''}coco-tts-${item.id}.${extension}`;
       await writeAsStringAsync(uri, tts.audioBase64, { encoding: EncodingType.Base64 });
-      ttsAudioUriByGeneratedId.current[item.id] = uri;
+      if (playbackGeneration !== playbackGenerationRef.current) return;
+      ttsAudioUriByGeneratedId.current[item.id] = { uri, speechText: text };
       setTtsStatusByGeneratedId((prev) => ({ ...prev, [item.id]: 'ready' }));
       await playAudioUri(uri);
     } catch (error) {
@@ -250,6 +343,168 @@ function AppContent() {
       const message = `语音输出暂不可用：${error instanceof Error ? error.message : 'unknown_error'}`;
       setBanner({ tone: autoplay ? 'info' : 'warning', message });
     }
+  }
+
+  function stopPlayback() {
+    playbackGenerationRef.current += 1;
+    sentenceTtsQueueRef.current = Promise.resolve();
+    try {
+      audioPlayerRef.current?.pause();
+      audioPlayerRef.current?.seekTo(0);
+    } catch {
+      // The generation token above still prevents queued playback from continuing.
+    }
+  }
+
+  async function synthesizeSentenceAudio(sentence: string) {
+    const text = sentence.trim();
+    if (!text) return null;
+
+    const tts = await authorizedJson<{
+      ok: boolean;
+      ttsStatus: 'success' | 'unavailable';
+      audioBase64: string | null;
+      format: string;
+      voice: string;
+      error?: string;
+    }>('/media/tts', {
+      method: 'POST',
+      body: JSON.stringify({ text }),
+    });
+
+    if (!tts.audioBase64 || tts.ttsStatus !== 'success') {
+      throw new Error(tts.error || 'tts_unavailable');
+    }
+
+    const extension = tts.format || 'wav';
+    const uri = `${cacheDirectory || ''}coco-tts-sentence-${Date.now()}-${Math.random().toString(36).slice(2)}.${extension}`;
+    await writeAsStringAsync(uri, tts.audioBase64, { encoding: EncodingType.Base64 });
+    return uri;
+  }
+
+  async function synthesizeAndPlaySentence(sentence: string) {
+    const text = sentence.trim();
+    if (!text) return;
+    const playbackGeneration = playbackGenerationRef.current;
+
+    const audioUriPromise = synthesizeSentenceAudio(text);
+    void audioUriPromise.catch(() => undefined);
+    streamingSentenceAudioRef.current = {
+      text: `${streamingSentenceAudioRef.current.text}${text}`,
+      uris: streamingSentenceAudioRef.current.uris,
+      promises: [...streamingSentenceAudioRef.current.promises, audioUriPromise],
+    };
+
+    sentenceTtsQueueRef.current = sentenceTtsQueueRef.current
+      .catch(() => undefined)
+      .then(async () => {
+        const uri = await audioUriPromise;
+        if (playbackGeneration !== playbackGenerationRef.current) return;
+        if (uri) {
+          streamingSentenceAudioRef.current = {
+            text: streamingSentenceAudioRef.current.text,
+            uris: [...streamingSentenceAudioRef.current.uris, uri],
+            promises: streamingSentenceAudioRef.current.promises,
+          };
+          await playAudioUri(uri, true);
+        }
+      })
+      .catch((error) => {
+        setBanner({ tone: 'info', message: `逐句语音暂不可用：${error instanceof Error ? error.message : 'unknown_error'}` });
+      });
+
+    return sentenceTtsQueueRef.current;
+  }
+
+  function appendStreamingStoryEvent(event: StoryStreamData) {
+    if (event.type === 'done') return;
+
+    setStreamingGenerated((current) => {
+      const base: StreamingGeneratedItem = current || {
+        id: 'streaming',
+        sourceMessageId: null,
+        title: null,
+        sparkSummary: null,
+        microStory: '',
+        parentQuestionsJson: [],
+        universeHintsJson: null,
+        createdAt: new Date().toISOString(),
+        isStreaming: true,
+      };
+
+      if (event.type === 'title') {
+        return { ...base, title: event.text };
+      }
+      if (event.type === 'summary') {
+        return { ...base, sparkSummary: event.text };
+      }
+      if (event.type === 'sentence') {
+        return { ...base, microStory: `${base.microStory || ''}${event.text}` };
+      }
+      if (event.type === 'question') {
+        return { ...base, parentQuestionsJson: [...(base.parentQuestionsJson || []), event.text] };
+      }
+      return base;
+    });
+  }
+
+  function getSelectedPhotoMessageIds() {
+    return selectedPhoto?.messageId ? [selectedPhoto.messageId] : [];
+  }
+
+  async function streamContinueText(targetContextId: string, text: string, style: string | null, photoMessageIds: string[] = []) {
+    let doneProvider: StoryStreamDone['storyProvider'] | null = null;
+    let doneGeneratedId: string | null = null;
+    streamingSentenceAudioRef.current = { text: '', uris: [], promises: [] };
+    setStreamingGenerated({
+      id: 'streaming',
+      sourceMessageId: null,
+      title: '正在生成…',
+      sparkSummary: null,
+      microStory: '',
+      parentQuestionsJson: [],
+      universeHintsJson: null,
+      createdAt: new Date().toISOString(),
+      isStreaming: true,
+    });
+
+    await backendNdjson(
+      backendUrl,
+      `/contexts/${encodeURIComponent(targetContextId)}/messages/stream`,
+      { method: 'POST', body: JSON.stringify({ role: 'child', type: 'text', text, style, photoMessageIds }) },
+      authToken,
+      (rawEvent) => {
+        const event = rawEvent as { event?: string; data?: StoryStreamData | StoryStreamDone; error?: string };
+        if (event.event === 'story' && event.data) {
+          const storyEvent = event.data as StoryStreamData;
+          appendStreamingStoryEvent(storyEvent);
+          if (storyEvent.type === 'sentence') {
+            void synthesizeAndPlaySentence(storyEvent.text);
+          }
+        }
+        if (event.event === 'done' && event.data) {
+          const doneData = event.data as StoryStreamDone;
+          doneProvider = doneData.storyProvider;
+          doneGeneratedId = doneData.generatedId;
+        }
+        if (event.event === 'error') {
+          throw new Error(event.error || 'stream_failed');
+        }
+      },
+    );
+
+    if (doneGeneratedId && streamingSentenceAudioRef.current.promises.length > 0) {
+      ttsAudioUriByGeneratedId.current[doneGeneratedId] = {
+        uri: streamingSentenceAudioRef.current.uris[0],
+        speechText: streamingSentenceAudioRef.current.text,
+        segmentUris: streamingSentenceAudioRef.current.uris,
+        segmentUriPromises: streamingSentenceAudioRef.current.promises,
+      };
+      setTtsStatusByGeneratedId((prev) => ({ ...prev, [doneGeneratedId as string]: 'ready' }));
+    }
+    await refreshAfterMutation(targetContextId, `已逐句输出，当前故事提供方：${doneProvider || 'unknown'}`, 'success');
+    setStreamingGenerated(null);
+    pendingAutoplayGeneratedIdRef.current = null;
   }
 
 
@@ -265,22 +520,16 @@ function AppContent() {
     const text = newIdea.trim();
     if (!text) return void setBanner({ tone: 'warning', message: '先输入一句话，或直接点击中间按钮录音。' });
     const style = getStoryStylePromptValue(storyStylePreference);
+    const photoMessageIds = getSelectedPhotoMessageIds();
     setIsSubmittingText(true);
     setPendingThought({ text, startedAt: Date.now() });
     setNewIdea('');
     try {
-      if (selectedContextId) {
-        const appended = await authorizedJson<{ generatedId: string | null; storyProvider?: string | null; commandApplied?: boolean; commandMessage?: string | null }>(
-          `/contexts/${encodeURIComponent(selectedContextId)}/messages`,
-          { method: 'POST', body: JSON.stringify({ role: 'child', type: 'text', text, style }) },
-        );
+      const targetContextId = selectedContextId || selectedPhoto?.contextId || null;
+      if (targetContextId) {
         setPendingAudioRetry(null);
-        pendingAutoplayGeneratedIdRef.current = appended.commandApplied ? null : appended.generatedId;
-        await refreshAfterMutation(
-          selectedContextId,
-          appended.commandApplied ? appended.commandMessage || '当前对话设置已经更新。' : `已继续输出，当前故事提供方：${appended.storyProvider || 'unknown'}`,
-          appended.commandApplied ? 'info' : 'success',
-        );
+        await streamContinueText(targetContextId, text, style, photoMessageIds);
+        setSelectedPhoto(null);
         return;
       }
 
@@ -289,6 +538,7 @@ function AppContent() {
         { method: 'POST', body: JSON.stringify({ childId: childName.trim() || '可可', text, style }) },
       );
       setPendingAudioRetry(null);
+      setSelectedPhoto(null);
       pendingAutoplayGeneratedIdRef.current = created.commandApplied ? null : created.generatedId;
       await refreshAfterMutation(
         created.contextId,
@@ -306,24 +556,18 @@ function AppContent() {
   }
   async function handleContinueText() {
     if (!authToken) return void setBanner({ tone: 'warning', message: '先登录，再继续当前创作线。' });
-    if (!selectedContextId) return void setBanner({ tone: 'warning', message: '先从创作线列表里选中一条，再继续。' });
+    const targetContextId = selectedContextId || selectedPhoto?.contextId || null;
+    if (!targetContextId) return void setBanner({ tone: 'warning', message: '先从创作线列表里选中一条，再继续。' });
     const text = continueText.trim();
     if (!text) return void setBanner({ tone: 'warning', message: '先写下新的补充，再继续这一条。' });
     const style = getStoryStylePromptValue(storyStylePreference);
+    const photoMessageIds = getSelectedPhotoMessageIds();
     setIsSubmittingText(true);
     try {
-      const appended = await authorizedJson<{ generatedId: string | null; storyProvider?: string | null; commandApplied?: boolean; commandMessage?: string | null }>(
-        `/contexts/${encodeURIComponent(selectedContextId)}/messages`,
-        { method: 'POST', body: JSON.stringify({ role: 'child', type: 'text', text, style }) },
-      );
       setContinueText('');
       setPendingAudioRetry(null);
-      pendingAutoplayGeneratedIdRef.current = appended.commandApplied ? null : appended.generatedId;
-      await refreshAfterMutation(
-        selectedContextId,
-        appended.commandApplied ? appended.commandMessage || '当前创作线设置已经更新。' : `这条创作线已经继续生长，当前故事提供方：${appended.storyProvider || 'unknown'}`,
-        appended.commandApplied ? 'info' : 'success',
-      );
+      await streamContinueText(targetContextId, text, style, photoMessageIds);
+      setSelectedPhoto(null);
     } catch (error) {
       if (error instanceof Error && error.message === 'unauthorized') return;
       setBanner({ tone: 'error', message: `文字续写失败：${error instanceof Error ? error.message : 'unknown_error'}` });
@@ -396,6 +640,71 @@ function AppContent() {
     }
   }
 
+  async function handleSaveAiUpstreamPreference(nextPreference: AiUpstreamPreference) {
+    if (!authToken) return void setBanner({ tone: 'warning', message: '先登录，再保存 AI 上游设置。' });
+
+    try {
+      const result = await authorizedJson<{ aiUpstream: AiUpstreamPreference }>('/settings/ai-upstream', {
+        method: 'PUT',
+        body: JSON.stringify({ aiUpstream: nextPreference }),
+      });
+      setAiUpstreamPreference({ ...DEFAULT_AI_UPSTREAM_PREFERENCE, ...result.aiUpstream });
+      setBanner({ tone: 'success', message: 'AI 上游设置已保存到后台。URL、Key、模型留空时会使用后端默认配置。' });
+    } catch (error) {
+      if (error instanceof Error && error.message === 'unauthorized') return;
+      setBanner({ tone: 'error', message: `保存 AI 上游失败：${error instanceof Error ? error.message : 'unknown_error'}` });
+    }
+  }
+
+  async function handlePickPhoto() {
+    if (!authToken) return void setBanner({ tone: 'warning', message: '先登录，再添加照片。' });
+
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        setBanner({ tone: 'warning', message: '相册权限未开启。请允许访问照片，或先改用文字/语音。' });
+        return;
+      }
+
+      const picked = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: false,
+        quality: 0.82,
+        base64: false,
+      });
+      if (picked.canceled || !picked.assets[0]?.uri) return;
+
+      const asset = picked.assets[0];
+      const uri = asset.uri;
+      const filename = asset.fileName || `coco-photo-${Date.now()}.jpg`;
+      const mimeType = asset.mimeType || (filename.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg');
+      setSelectedPhoto({ uri, mimeType });
+      setIsUploadingPhoto(true);
+
+      const contentBase64 = await readAsStringAsync(uri, { encoding: EncodingType.Base64 });
+      const uploaded = await authorizedJson<UploadImageResult>('/media/upload-image', {
+        method: 'POST',
+        body: JSON.stringify({
+          filename,
+          contentBase64,
+          mimeType,
+          childId: childName.trim() || '可可',
+          contextId: selectedContextId || undefined,
+          role: 'child',
+        }),
+      });
+
+      setSelectedPhoto({ uri, messageId: uploaded.messageId, contextId: uploaded.contextId, mimeType: uploaded.mimeType });
+      await refreshAfterMutation(uploaded.contextId, '照片已添加。现在输入一句文字或录一段语音，coco 会结合照片生成故事。', 'info');
+    } catch (error) {
+      if (error instanceof Error && error.message === 'unauthorized') return;
+      setSelectedPhoto(null);
+      setBanner({ tone: 'error', message: `添加照片失败：${error instanceof Error ? error.message : 'unknown_error'}` });
+    } finally {
+      setIsUploadingPhoto(false);
+    }
+  }
+
   async function startRecording(target: RecordingTarget) {
     await startRecorderFlow({
       hasAuth: Boolean(authToken),
@@ -409,6 +718,11 @@ function AppContent() {
   }
 
   async function uploadAudioPayload(payload: PendingAudioRetry) {
+    if (payload.intent === 'continue') {
+      await streamUploadAudioPayload(payload);
+      return;
+    }
+
     await uploadAudioPayloadFlow({
       hasAuth: Boolean(authToken),
       payload,
@@ -421,6 +735,7 @@ function AppContent() {
         pendingAutoplayGeneratedIdRef.current = generatedId;
       },
       onUploaded: () => {
+        setSelectedPhoto(null);
         setPendingVoice(null);
         setPendingThought(null);
       },
@@ -428,6 +743,83 @@ function AppContent() {
       setPendingAudioRetry,
       setBanner,
     });
+  }
+
+  async function streamUploadAudioPayload(payload: PendingAudioRetry) {
+    if (!authToken) throw new Error('unauthorized');
+
+    const donePayloadRef: { current: (UploadAudioResult & { config?: unknown }) | null } = { current: null };
+    streamingSentenceAudioRef.current = { text: '', uris: [], promises: [] };
+    setPendingAudioRetry(null);
+    setStreamingGenerated(null);
+
+    try {
+      await backendNdjson(
+        backendUrl,
+        '/media/upload-audio/stream',
+        { method: 'POST', body: JSON.stringify({ ...payload, role: 'child' }) },
+        authToken,
+        (rawEvent) => {
+          const event = rawEvent as {
+            event?: string;
+            data?: (StoryStreamData | StoryStreamDone | UploadAudioResult) & { transcript?: string | null; contextId?: string };
+            error?: string;
+          };
+          if (event.event === 'transcript' && event.data) {
+            const transcript = event.data.transcript?.trim();
+            if (transcript) {
+              setPendingThought({ text: transcript, startedAt: Date.now() });
+            }
+          }
+          if (event.event === 'story' && event.data) {
+            const storyEvent = event.data as StoryStreamData;
+            appendStreamingStoryEvent(storyEvent);
+            if (storyEvent.type === 'sentence') {
+              void synthesizeAndPlaySentence(storyEvent.text);
+            }
+          }
+          if (event.event === 'done' && event.data) {
+            donePayloadRef.current = event.data as UploadAudioResult & { config?: unknown };
+          }
+          if (event.event === 'error') {
+            throw new Error(event.error || 'upload_audio_stream_failed');
+          }
+        },
+      );
+
+      const donePayload = donePayloadRef.current;
+      if (!donePayload?.contextId) {
+        throw new Error('missing_stream_done');
+      }
+
+      await refreshAfterMutation(
+        donePayload.contextId,
+        `语音已逐句输出。转写=${donePayload.transcriptionStatus}${donePayload.transcriptionProvider ? `(${donePayload.transcriptionProvider})` : ''}，生成=${donePayload.storyStatus}${donePayload.storyProvider ? `(${donePayload.storyProvider})` : ''}。`,
+        donePayload.storyStatus === 'generated' ? 'success' : 'warning',
+      );
+      if (donePayload.generatedId && streamingSentenceAudioRef.current.promises.length > 0) {
+        ttsAudioUriByGeneratedId.current[donePayload.generatedId] = {
+          uri: streamingSentenceAudioRef.current.uris[0],
+          speechText: streamingSentenceAudioRef.current.text,
+          segmentUris: streamingSentenceAudioRef.current.uris,
+          segmentUriPromises: streamingSentenceAudioRef.current.promises,
+        };
+        setTtsStatusByGeneratedId((prev) => ({ ...prev, [donePayload.generatedId as string]: 'ready' }));
+      }
+      pendingAutoplayGeneratedIdRef.current = null;
+      setSelectedPhoto(null);
+      setPendingVoice(null);
+      setPendingThought(null);
+      setStreamingGenerated(null);
+    } catch (error) {
+      setPendingAudioRetry(payload);
+      setStreamingGenerated(null);
+      setBanner({
+        tone: 'error',
+        message: `语音流式处理失败：${error instanceof Error ? error.message : 'unknown_error'}。当前录音已保留，可以直接重试上传。`,
+      });
+      throw error;
+    }
   }
 
   async function stopAndUploadRecording() {
@@ -477,18 +869,22 @@ function AppContent() {
       title: '新的语音创作',
       bannerMessage: '正在录音。停止后会直接创建一条新的语音创作线。',
       storyStyle: getStoryStylePromptValue(storyStylePreference),
+      photoMessageIds: getSelectedPhotoMessageIds(),
     };
   }
 
   function continueTarget() {
-    return detail
+    const photoContextId = selectedPhoto?.contextId;
+    const targetDetail = detail;
+    return targetDetail || photoContextId
       ? {
-          contextId: detail.session.id,
-          childId: detail.session.childId,
+          contextId: targetDetail?.session.id || photoContextId,
+          childId: targetDetail?.session.childId || childName.trim() || '可可',
           intent: 'continue' as AudioIntent,
           title: '继续当前创作线',
           bannerMessage: '正在为当前创作线录音。停止后会直接续写这一条。',
           storyStyle: getStoryStylePromptValue(storyStylePreference),
+          photoMessageIds: getSelectedPhotoMessageIds(),
         }
       : null;
   }
@@ -502,6 +898,7 @@ function AppContent() {
           title: '调整当前结果',
           bannerMessage: '正在录音。停止后会把这段语音当作“怎么改这版结果”的要求。',
           storyStyle: getStoryStylePromptValue(storyStylePreference),
+          photoMessageIds: getSelectedPhotoMessageIds(),
         }
       : null;
   }
@@ -550,17 +947,25 @@ function AppContent() {
         recordingDurationMillis={recorderState.durationMillis}
         detail={detail}
         latestGenerated={latestGenerated}
+        streamingGenerated={streamingGenerated}
         pendingThought={pendingThought}
         pendingVoice={pendingVoice}
+        selectedPhoto={selectedPhoto}
+        isUploadingPhoto={isUploadingPhoto}
         ttsStatusByGeneratedId={ttsStatusByGeneratedId}
         onReplayTts={(item) => void speakGeneratedItem(item)}
+        onStopTts={stopPlayback}
         onReplayPendingVoice={(uri) => void playPendingVoice(uri)}
+        onPickPhoto={() => void handlePickPhoto()}
+        onRemovePhoto={() => setSelectedPhoto(null)}
         onNewConversation={() => {
           setBanner(null);
           clearCurrentContext();
           setNewIdea('');
+          setSelectedPhoto(null);
           setPendingThought(null);
           setPendingVoice(null);
+          setStreamingGenerated(null);
           pendingAutoplayGeneratedIdRef.current = null;
           setWorkspaceScreen('capture');
         }}
@@ -692,6 +1097,8 @@ function AppContent() {
                   storyStylePreference={storyStylePreference}
                   selectedStoryStyleLabel={selectedStoryStyle.label}
                   onChangeStoryStylePreference={(value) => void handleChangeStoryStylePreference(value)}
+                  aiUpstreamPreference={aiUpstreamPreference}
+                  onSaveAiUpstreamPreference={(value) => void handleSaveAiUpstreamPreference(value)}
                   backendUrlDraft={backendUrlDraft}
                   onChangeBackendUrlDraft={setBackendUrlDraft}
                   backendUrl={backendUrl}

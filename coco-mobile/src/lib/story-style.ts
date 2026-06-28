@@ -38,6 +38,13 @@ export const STORY_STYLE_OPTIONS: StoryStyleOption[] = [
     promptStyle: '科幻启蒙',
   },
   {
+    id: 'popular_science',
+    label: '科普',
+    shortLabel: '科普',
+    description: '把自然、身体、宇宙和生活里的知识讲成清楚有趣的小故事。',
+    promptStyle: '科普',
+  },
+  {
     id: 'animal_friends',
     label: '动物朋友',
     shortLabel: '动物朋友',

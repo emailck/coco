@@ -12,6 +12,9 @@
 - LAN HTTP backend requires cleartext traffic in Android installable builds; keep `app.json` and the generated main Android manifest aligned.
 - Prefer Metro/dev-client workflows for day-to-day JS/TS testing; avoid full native rebuilds unless native dependencies, Expo config, or Android project files change.
 - Do not run `expo prebuild --clean` casually; it invalidates native project state and can force slow Gradle/NDK rebuilds.
+- Existing-session text and voice continuation should use backend NDJSON streaming so story text appears sentence by sentence and sentence TTS is queued; result adjustment remains non-streaming unless explicitly changed.
+- Photo-assisted story creation uses `expo-image-picker` to upload an image first, then passes the returned image message id with the next text or voice continuation so backend vision can combine the photo and child input.
+- AI upstream settings in the mobile settings UI are backend account settings, not local-only preferences; choosing OpenAI/Anthropic with blank URL/key/model must leave backend defaults in effect.
 
 ## Work Guidance
 - Fastest JS/UI loop: `npm run start:lan` for Expo Go when native modules permit.
@@ -25,6 +28,7 @@
 
 ## Verification
 - Run `npx expo-doctor` after dependency or Expo SDK changes.
+- Run `npx tsc --noEmit` after TypeScript UI or client API changes.
 - For installable phone verification, run `npm run android:build-installable`, install `android/app/build/outputs/apk/release/app-release.apk`, and confirm the app opens without `localhost:8081` or Metro.
 
 ## Child DOX Index

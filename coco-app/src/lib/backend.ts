@@ -76,7 +76,7 @@ export type CreateContextResult = {
   contextId: string;
   title: string | null;
   generatedId: string | null;
-  storyProvider?: 'openai' | 'fallback' | null;
+  storyProvider?: 'openai' | 'anthropic' | 'fallback' | null;
   commandApplied?: boolean;
   commandMessage?: string | null;
   config?: {
@@ -96,7 +96,7 @@ export type AppendContextMessageResult = {
   messageId: string;
   generatedId: string | null;
   title: string;
-  storyProvider?: 'openai' | 'fallback' | null;
+  storyProvider?: 'openai' | 'anthropic' | 'fallback' | null;
   commandApplied?: boolean;
   commandMessage?: string | null;
   config?: {
@@ -123,11 +123,11 @@ export type UploadAudioResult = {
   messageId: string;
   transcript: string | null;
   transcriptionStatus: 'success' | 'unavailable';
-  transcriptionProvider: 'local' | 'openai' | null;
-  transcriptionMode: 'local-first' | 'openai-first';
+  transcriptionProvider: 'local' | 'openai' | 'azure' | null;
+  transcriptionMode: 'local-first' | 'openai-first' | 'azure-first';
   generatedId: string | null;
   storyStatus: 'generated' | 'skipped';
-  storyProvider: 'openai' | 'fallback' | null;
+  storyProvider: 'openai' | 'anthropic' | 'fallback' | null;
   intent?: 'continue' | 'adjust';
   config?: {
     systemPrompt?: string;
@@ -173,7 +173,7 @@ export type ReviseContextResult = {
   messageId: string;
   generatedId: string;
   title: string;
-  storyProvider?: 'openai' | 'fallback' | null;
+  storyProvider?: 'openai' | 'anthropic' | 'fallback' | null;
   revisionApplied?: boolean;
   config?: {
     systemPrompt?: string;

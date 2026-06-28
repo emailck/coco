@@ -5,6 +5,7 @@
 - contexts / messages 主链
 - story generation
 - universe 沉淀
+- image upload / vision-assisted story generation
 - audio upload / transcription / story 闭环
 
 ## 常用命令
@@ -175,7 +176,36 @@ backend/.env.example
 - `PORT`
 - `TRANSCRIPTION_MODE`
 - `LOCAL_WHISPER_*`
+- `AZURE_SPEECH_*`
+- `STORY_AI_PROVIDER`
 - `OPENAI_*`
+- `ANTHROPIC_*`
+
+### AI 故事上游配置
+
+故事生成支持 OpenAI 兼容接口和 Anthropic Messages API：
+
+```env
+STORY_AI_PROVIDER="anthropic"
+ANTHROPIC_MODEL="claude-sonnet-4-6"
+ANTHROPIC_API_KEY="replace-me"
+```
+
+`STORY_AI_PROVIDER` 支持：
+- `openai`：优先使用 `OPENAI_*`，失败后尝试 Anthropic。
+- `anthropic` / `claude`：优先使用 `ANTHROPIC_*`，失败后尝试 OpenAI。
+- `auto`：优先 Anthropic，再 OpenAI。
+
+Anthropic 走 `/v1/messages`，默认 `ANTHROPIC_BASE_URL="https://api.anthropic.com"`，默认版本头 `ANTHROPIC_VERSION="2023-06-01"`。
+如果 `ANTHROPIC_BASE_URL` 已经以 `/v1` 结尾，后端会自动请求 `/messages`；否则自动补 `/v1/messages`。
+
+移动端“设置 → AI 上游”会保存账号级配置到 `User.aiUpstreamJson`：
+
+- `provider=default`：完全使用后端 `.env` 默认配置。
+- `provider=openai`：优先 OpenAI 兼容接口；`baseUrl` / `apiKey` / `model` 留空时分别回退到后端 `OPENAI_BASE_URL` / `OPENAI_API_KEY` / `OPENAI_MODEL`。
+- `provider=anthropic`：优先 Anthropic Messages API；`baseUrl` / `apiKey` / `model` 留空时分别回退到后端 `ANTHROPIC_BASE_URL` / `ANTHROPIC_API_KEY` / `ANTHROPIC_MODEL`。
+
+不要把移动端设置里的空字段写成空字符串覆盖 `.env`；保存接口会忽略空 URL、Key 和模型。
 
 ### OpenAI / Codex 配置坑
 
@@ -202,6 +232,53 @@ openai-story-generator upstream responded status=200
 story-generator using openai provider
 ```
 
+当前本地 Anthropic 故事模型配置使用：
+
+```env
+STORY_AI_PROVIDER="anthropic"
+ANTHROPIC_MODEL="claude-sonnet-4-6"
+```
+
+### 流式故事输出
+
+移动端当前续写优先调用：
+
+```text
+POST /contexts/:id/messages/stream
+POST /media/upload-audio/stream
+```
+
+该接口返回 `application/x-ndjson`，每行一个事件：
+
+- `{"event":"story","data":{"type":"title","text":"..."}}`
+- `{"event":"story","data":{"type":"summary","text":"..."}}`
+- `{"event":"story","data":{"type":"sentence","text":"..."}}`
+- `{"event":"story","data":{"type":"question","text":"..."}}`
+- `{"event":"done","data":{"generatedId":"...","storyProvider":"openai|anthropic"}}`
+
+大模型被要求按完整句子输出 `sentence`，移动端收到一句显示一句，并把这一句送去 `/media/tts` 排队播放。
+语音继续创作会先返回 `transcript` 事件，再继续返回同样的 `story`/`done` 事件；语音调整仍走非流式重写链路。
+如果上游流式失败，后端会回退到非流式生成并把完整结果拆句推给客户端。
+
+### 照片辅助故事生成
+
+移动端可先上传照片，再发送文字或语音，让 OpenAI 视觉能力结合照片生成故事：
+
+```text
+POST /media/upload-image
+POST /contexts/:id/messages/stream
+POST /media/upload-audio/stream
+```
+
+`/media/upload-image` 接收 `filename`、`contentBase64`、`mimeType`、可选 `contextId`。如果没有 `contextId`，后端会先创建一条“新的照片创作”会话，只保存图片消息，不立即生成故事。
+
+后续文字/语音请求可传 `photoMessageIds: string[]`。后端会校验图片消息属于当前用户，并把本地图片转成 OpenAI Chat Completions 兼容的 `image_url` data URL，要求模型先理解照片，再结合孩子输入生成故事。
+
+当前限制：
+- 图片理解只走 OpenAI 兼容接口；如果当前故事上游偏好是 Anthropic，但请求包含照片，后端会优先尝试 OpenAI。
+- 支持 `image/jpeg`、`image/png`、`image/webp`。
+- 图片消息的 `rawText` 暂存 MIME type，`mediaUrl` 暂存后端本地文件路径。
+
 ## 当前说明
 
 当前 backend 已经适合：
@@ -219,4 +296,38 @@ story-generator using openai provider
 - 中文输出：`.env` 中保留 `LOCAL_WHISPER_LANGUAGE="zh"` 和 `LOCAL_WHISPER_INITIAL_PROMPT`，要求普通话、简体中文转写，避免识别结果和故事内容变成繁体。
 - 解码参数：保留 `LOCAL_WHISPER_BEAM_SIZE="5"`、`LOCAL_WHISPER_BEST_OF="5"` 和服务里的 VAD/低温配置，优先保证准确度。
 
-远端 OpenAI transcription 当前网关 `/audio/transcriptions` 返回 404，因此本地 faster-whisper 是当前可靠路径。
+Azure Speech 可作为语音转写上游备选。安装 Python SDK 后，在 `.env` 中配置：
+
+```env
+TRANSCRIPTION_MODE="azure-first"
+AZURE_SPEECH_KEY="这里填你的 Key 1"
+AZURE_SPEECH_REGION="westus2"
+AZURE_SPEECH_ENDPOINT="https://westus2.api.cognitive.microsoft.com/"
+AZURE_SPEECH_LANGUAGE="zh-CN"
+AZURE_SPEECH_PROFANITY="raw"
+AZURE_SPEECH_INITIAL_SILENCE_TIMEOUT_MS="10000"
+AZURE_SPEECH_END_SILENCE_TIMEOUT_MS="1500"
+AZURE_SPEECH_SEGMENTATION_SILENCE_TIMEOUT_MS="1000"
+AZURE_SPEECH_FILE_TIMEOUT_SECONDS="120"
+AZURE_SPEECH_PHRASES="coco,小宇宙,创作线"
+AZURE_TRANSCRIPTION_TIMEOUT_MS="150000"
+```
+
+安装依赖：
+
+```bash
+pip install azure-cognitiveservices-speech
+```
+
+`TRANSCRIPTION_MODE` 支持：
+- `local-first`：先本地 faster-whisper，再 Azure Speech，再 OpenAI transcription。
+- `azure-first`：先 Azure Speech，再本地 faster-whisper，再 OpenAI transcription。
+- `openai-first`：先 OpenAI transcription，再 Azure Speech，再本地 faster-whisper。
+
+Azure 脚本路径默认是 `scripts/azure_transcribe.py`，可用 `AZURE_TRANSCRIBE_SCRIPT` 覆盖；Python 命令默认复用 `LOCAL_WHISPER_PYTHON`，也可用 `AZURE_SPEECH_PYTHON` 单独指定。
+
+手机端上传的 m4a/aac 在送入 Azure Speech SDK 前会先经 `ffmpeg` 转成 16kHz mono `pcm_s16le` wav，避免 Azure 对 m4a 文件头报 `SPXERR_INVALID_HEADER`。默认开启；如需调试原始文件，可设置 `AZURE_SPEECH_TRANSCODE_AUDIO="false"`。本机需要能在 `PATH` 中找到 `ffmpeg`，或显式设置 `FFMPEG_BIN`。
+
+Azure 参数选择：上传音频文件使用连续识别而不是 `recognize_once()`，避免 15 秒单句上限；默认 `zh-CN`、`OutputFormat.Detailed`、敏感词原文、10 秒起始静音、1.5 秒结尾静音、1 秒分段静音。`AZURE_SPEECH_PHRASES` 可放产品词、孩子常用角色名或专有名词，用逗号分隔。
+
+远端 OpenAI transcription 当前网关 `/audio/transcriptions` 返回 404，因此本地 faster-whisper 或 Azure Speech 是当前可靠路径。

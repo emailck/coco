@@ -72,6 +72,7 @@ export function formatDateLabel(value: string) {
 }
 
 export function getPreviewText(message: ContextMessage) {
+  if (message.type === 'image') return '照片';
   return normalizeChineseText(message.transcript || message.rawText || (message.type === 'audio' ? '已上传语音，正在等待可读文本。' : '暂时没有内容。'));
 }
 
