@@ -18,6 +18,34 @@ export type StoryReferenceImage = {
   mimeType?: string;
 };
 
+
+function customAiUpstreamsAllowed() {
+  return process.env.NODE_ENV !== 'production' || process.env.ALLOW_CUSTOM_AI_UPSTREAMS === 'true';
+}
+
+function isUnsafeHostname(hostname: string) {
+  const normalized = hostname.toLowerCase();
+  if (['localhost', '0.0.0.0', '127.0.0.1', '::1'].includes(normalized)) return true;
+  if (normalized.endsWith('.local')) return true;
+  if (/^127\./.test(normalized)) return true;
+  if (/^10\./.test(normalized)) return true;
+  if (/^192\.168\./.test(normalized)) return true;
+  if (/^169\.254\./.test(normalized)) return true;
+  const private172 = normalized.match(/^172\.(\d+)\./);
+  return private172 ? Number(private172[1]) >= 16 && Number(private172[1]) <= 31 : false;
+}
+
+function sanitizeAiBaseUrl(value: string) {
+  try {
+    const url = new URL(value.trim().replace(/\/+$/, ''));
+    if (url.protocol !== 'https:') return undefined;
+    if (isUnsafeHostname(url.hostname)) return undefined;
+    return url.toString().replace(/\/+$/, '');
+  } catch {
+    return undefined;
+  }
+}
+
 export type SessionStoryConfig = {
   systemPrompt?: string;
   style?: string;
@@ -84,6 +112,10 @@ export function normalizeSessionStoryConfig(value: unknown): SessionStoryConfig 
 }
 
 export function normalizeStoryAiUpstream(value: unknown): StoryAiUpstreamConfig | undefined {
+  if (!customAiUpstreamsAllowed()) {
+    return undefined;
+  }
+
   if (!value || typeof value !== 'object') {
     return undefined;
   }
@@ -96,7 +128,7 @@ export function normalizeStoryAiUpstream(value: unknown): StoryAiUpstreamConfig 
   }
 
   if (typeof raw.baseUrl === 'string' && raw.baseUrl.trim()) {
-    next.baseUrl = raw.baseUrl.trim().replace(/\/+$/, '');
+    next.baseUrl = sanitizeAiBaseUrl(raw.baseUrl);
   }
 
   if (typeof raw.apiKey === 'string' && raw.apiKey.trim()) {

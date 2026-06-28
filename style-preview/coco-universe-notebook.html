@@ -1,0 +1,535 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>coco universe notebook preview</title>
+  <style>
+    :root {
+      --forest-950: #101814;
+      --forest-900: #16221d;
+      --forest-800: #20352d;
+      --forest-700: #29483d;
+      --forest-600: #385f50;
+      --cream-50: #fffaf1;
+      --cream-100: #f7efe2;
+      --cream-200: #eadcc5;
+      --paper: #fffdf7;
+      --ink: #1e2723;
+      --muted: #786d5d;
+      --line: #e7d8bf;
+      --star: #ffd66b;
+      --apricot: #f1c99b;
+      --mint: #a8d8c4;
+      --sky: #a9c7ff;
+      --lavender: #c7b4ff;
+      --rose: #ffb8cf;
+      --coral: #ff8f73;
+      --shadow: 0 26px 70px rgba(32, 53, 45, 0.18);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+      background:
+        radial-gradient(circle at 12% 10%, rgba(255, 214, 107, 0.35) 0 11%, transparent 22%),
+        radial-gradient(circle at 86% 6%, rgba(199, 180, 255, 0.34) 0 10%, transparent 24%),
+        radial-gradient(circle at 78% 78%, rgba(168, 216, 196, 0.38) 0 13%, transparent 29%),
+        linear-gradient(135deg, #fff7e9 0%, #f6efe2 42%, #eaf1e8 100%);
+    }
+
+    .canvas {
+      width: min(1440px, 100%);
+      margin: 0 auto;
+      padding: 40px;
+    }
+
+    .brand-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      margin-bottom: 24px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      color: var(--forest-900);
+    }
+
+    .logo {
+      width: 44px;
+      height: 44px;
+      border-radius: 16px;
+      display: grid;
+      place-items: center;
+      color: var(--forest-950);
+      font-weight: 900;
+      background: linear-gradient(135deg, var(--star), #fff1a3 48%, var(--mint));
+      box-shadow: 0 10px 30px rgba(255, 214, 107, 0.36);
+    }
+
+    .brand small {
+      display: block;
+      margin-bottom: 2px;
+      color: var(--muted);
+      font-size: 12px;
+      letter-spacing: .16em;
+      text-transform: uppercase;
+    }
+
+    .brand strong { font-size: 22px; }
+
+    .pill {
+      border: 1px solid rgba(32, 53, 45, .13);
+      border-radius: 999px;
+      padding: 10px 16px;
+      background: rgba(255, 253, 247, .66);
+      color: var(--forest-700);
+      font-size: 13px;
+      backdrop-filter: blur(14px);
+    }
+
+    .preview-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) 430px;
+      gap: 28px;
+      align-items: start;
+    }
+
+    .desktop-page {
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, .7);
+      border-radius: 42px;
+      background: rgba(255, 253, 247, .78);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(18px);
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 20px 24px;
+      border-bottom: 1px solid rgba(231, 216, 191, .7);
+      background: rgba(255, 253, 247, .72);
+    }
+
+    .nav {
+      display: flex;
+      gap: 8px;
+      padding: 6px;
+      border-radius: 999px;
+      background: #f2e8d7;
+    }
+
+    .nav span {
+      border-radius: 999px;
+      padding: 9px 14px;
+      color: #6f604e;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .nav .active { background: var(--forest-900); color: var(--cream-50); }
+
+    .desktop-body {
+      display: grid;
+      grid-template-columns: 1fr 320px;
+      gap: 22px;
+      padding: 24px;
+    }
+
+    .hero {
+      position: relative;
+      overflow: hidden;
+      min-height: 330px;
+      border-radius: 34px;
+      padding: 32px;
+      color: var(--cream-50);
+      background:
+        radial-gradient(circle at 78% 18%, rgba(255, 214, 107, .55) 0 3px, transparent 4px),
+        radial-gradient(circle at 88% 30%, rgba(169, 199, 255, .65) 0 2px, transparent 3px),
+        radial-gradient(circle at 66% 68%, rgba(199, 180, 255, .45) 0 5px, transparent 6px),
+        linear-gradient(135deg, #101814 0%, #213b32 58%, #456f5f 100%);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.12);
+    }
+
+    .hero:after {
+      content: "";
+      position: absolute;
+      right: -70px;
+      bottom: -96px;
+      width: 350px;
+      height: 350px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, .18);
+      box-shadow: inset 0 0 0 36px rgba(255, 255, 255, .03), inset 0 0 0 92px rgba(255, 255, 255, .025);
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      gap: 8px;
+      align-items: center;
+      border-radius: 999px;
+      padding: 8px 12px;
+      color: #264237;
+      background: var(--star);
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: .1em;
+    }
+
+    h1 {
+      position: relative;
+      z-index: 1;
+      max-width: 620px;
+      margin: 24px 0 14px;
+      font-size: clamp(42px, 5vw, 66px);
+      line-height: .98;
+      letter-spacing: -0.06em;
+    }
+
+    .hero p {
+      position: relative;
+      z-index: 1;
+      max-width: 560px;
+      margin: 0;
+      color: #dbe8e2;
+      font-size: 16px;
+      line-height: 1.8;
+    }
+
+    .hero-actions {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      gap: 12px;
+      margin-top: 28px;
+    }
+
+    .button {
+      border: 0;
+      border-radius: 999px;
+      padding: 14px 18px;
+      font-weight: 850;
+      font-size: 14px;
+    }
+
+    .button.primary { background: var(--star); color: #26392f; }
+    .button.secondary { background: rgba(255,255,255,.12); color: var(--cream-50); border: 1px solid rgba(255,255,255,.18); }
+
+    .main-stack { display: grid; gap: 20px; }
+
+    .panel {
+      border: 1px solid var(--line);
+      border-radius: 32px;
+      padding: 24px;
+      background: var(--paper);
+    }
+
+    .panel h2, .panel h3 { margin: 0; letter-spacing: -0.04em; }
+    .panel h2 { font-size: 28px; }
+    .panel h3 { font-size: 21px; }
+    .muted { color: var(--muted); line-height: 1.65; }
+
+    .input-card {
+      margin-top: 18px;
+      border: 1px solid #e4caa6;
+      border-radius: 28px;
+      padding: 18px;
+      background: linear-gradient(180deg, #fff7e8, #f7e4c8);
+    }
+
+    .fake-textarea {
+      min-height: 124px;
+      border: 1px dashed #cca46d;
+      border-radius: 22px;
+      padding: 18px;
+      background: rgba(255,255,255,.6);
+      color: #533a20;
+      font-size: 17px;
+      line-height: 1.7;
+    }
+
+    .action-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+
+    .chip {
+      border-radius: 999px;
+      padding: 10px 12px;
+      font-size: 12px;
+      font-weight: 800;
+      color: #3e3429;
+      background: #eadbc2;
+    }
+
+    .chip.mint { background: var(--mint); }
+    .chip.sky { background: var(--sky); }
+    .chip.rose { background: var(--rose); }
+
+    .sidebar { display: grid; gap: 16px; }
+
+    .note {
+      position: relative;
+      border-radius: 28px;
+      padding: 20px;
+      min-height: 138px;
+      box-shadow: 0 10px 28px rgba(32, 53, 45, .08);
+      transform: rotate(var(--r, 0deg));
+    }
+
+    .note strong { display: block; margin-bottom: 8px; font-size: 18px; letter-spacing: -0.03em; }
+    .note p { margin: 0; color: rgba(30,39,35,.72); font-size: 13px; line-height: 1.65; }
+    .note.yellow { --r: -1.2deg; background: #ffe28a; }
+    .note.purple { --r: 1.1deg; background: #d7c9ff; }
+    .note.green { --r: -.5deg; background: #bce2d0; }
+
+    .asset-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+      margin-top: 18px;
+    }
+
+    .asset {
+      min-height: 150px;
+      border-radius: 26px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      border: 1px solid rgba(32, 53, 45, .08);
+    }
+
+    .asset .icon {
+      width: 52px;
+      height: 52px;
+      border-radius: 18px;
+      display: grid;
+      place-items: center;
+      font-size: 27px;
+      background: rgba(255,255,255,.58);
+    }
+
+    .asset b { font-size: 17px; }
+    .asset small { color: rgba(30,39,35,.62); line-height: 1.4; }
+    .asset.a { background: #dff3e9; }
+    .asset.b { background: #ffe4ef; }
+    .asset.c { background: #dbe8ff; }
+
+    .phone-wrap {
+      position: sticky;
+      top: 28px;
+      border-radius: 48px;
+      padding: 14px;
+      background: #18221e;
+      box-shadow: 0 36px 90px rgba(22,34,29,.35);
+    }
+
+    .phone {
+      overflow: hidden;
+      border-radius: 36px;
+      min-height: 850px;
+      background: var(--forest-950);
+      border: 1px solid rgba(255,255,255,.12);
+    }
+
+    .phone-screen { padding: 18px; }
+
+    .status {
+      display: flex;
+      justify-content: space-between;
+      color: #f7efe2;
+      font-size: 12px;
+      opacity: .9;
+      margin-bottom: 16px;
+      padding: 0 6px;
+    }
+
+    .mobile-hero {
+      overflow: hidden;
+      border-radius: 30px;
+      padding: 24px;
+      color: var(--cream-50);
+      background: linear-gradient(145deg, #263e35, #3f6756);
+      border: 1px solid rgba(255,255,255,.16);
+    }
+
+    .mobile-hero .mini { color: #c8dad1; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; }
+    .mobile-hero h2 { margin: 12px 0 10px; font-size: 32px; line-height: 1.06; letter-spacing: -0.06em; }
+    .mobile-hero p { margin: 0; color: #dbe8e2; font-size: 14px; line-height: 1.6; }
+
+    .record-card {
+      margin-top: 14px;
+      border-radius: 28px;
+      padding: 20px;
+      background: var(--apricot);
+      border: 1px solid #d8a368;
+    }
+
+    .record-card h3 { margin: 0 0 8px; font-size: 25px; color: #3d2413; letter-spacing: -0.05em; }
+    .record-card p { margin: 0 0 16px; color: #6c4424; font-size: 13px; line-height: 1.6; }
+
+    .mic {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-radius: 999px;
+      padding: 8px 8px 8px 16px;
+      background: #3d2413;
+      color: #fff6ec;
+      font-weight: 850;
+    }
+
+    .mic span:last-child {
+      width: 42px;
+      height: 42px;
+      display: grid;
+      place-items: center;
+      border-radius: 50%;
+      background: var(--star);
+    }
+
+    .mobile-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 14px 0; }
+    .mobile-tabs div { border-radius: 18px; padding: 12px 8px; text-align: center; color: #a9baaf; background: #1d2924; font-size: 12px; font-weight: 850; }
+    .mobile-tabs .on { background: #f7efe2; color: #243b32; }
+
+    .mobile-card {
+      margin-top: 12px;
+      border-radius: 26px;
+      padding: 18px;
+      background: #f4eee5;
+      color: var(--ink);
+      border: 1px solid #e1d4c0;
+    }
+
+    .mobile-card h4 { margin: 0 0 8px; font-size: 20px; letter-spacing: -0.04em; }
+    .mobile-card p { margin: 0; color: #6b5d4d; font-size: 13px; line-height: 1.65; }
+
+    .tiny-assets { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+    .tiny { border-radius: 20px; padding: 14px; min-height: 112px; font-size: 28px; display: flex; flex-direction: column; justify-content: space-between; }
+    .tiny b { font-size: 13px; color: #27342f; }
+    .tiny:nth-child(1) { background: var(--mint); }
+    .tiny:nth-child(2) { background: var(--lavender); }
+
+    .caption {
+      margin-top: 22px;
+      padding: 18px 22px;
+      border-radius: 28px;
+      color: #425a50;
+      background: rgba(255, 253, 247, .62);
+      border: 1px solid rgba(255,255,255,.6);
+      line-height: 1.7;
+      font-size: 14px;
+    }
+
+    @media (max-width: 1100px) {
+      .preview-grid { grid-template-columns: 1fr; }
+      .phone-wrap { position: static; max-width: 430px; margin: 0 auto; }
+    }
+  </style>
+</head>
+<body>
+  <div class="canvas">
+    <section class="brand-strip">
+      <div class="brand">
+        <div class="logo">co</div>
+        <div><small>style preview</small><strong>Coco Universe Notebook</strong></div>
+      </div>
+      <div class="pill">Miro 彩色灵感空间 × Lovable 温暖纸感 × 森林宇宙色系</div>
+    </section>
+
+    <section class="preview-grid">
+      <div>
+        <div class="desktop-page">
+          <div class="topbar">
+            <div class="brand"><div class="logo">✦</div><strong>coco</strong></div>
+            <div class="nav"><span class="active">今天</span><span>创作线</span><span>宇宙图鉴</span><span>家长提示</span></div>
+          </div>
+
+          <div class="desktop-body">
+            <div class="main-stack">
+              <section class="hero">
+                <div class="eyebrow">✦ 可可的私人宇宙</div>
+                <h1>今天，世界又长出了一点点。</h1>
+                <p>像贴便签一样接住孩子刚冒出来的想法，把一句话、一段语音，慢慢养成角色、怪兽、地点和故事。</p>
+                <div class="hero-actions"><button class="button primary">开始记录灵感</button><button class="button secondary">看看宇宙图鉴</button></div>
+              </section>
+
+              <section class="panel">
+                <h2>把孩子刚说的话放进宇宙</h2>
+                <p class="muted">低摩擦输入，后面可以继续补充、调整、加入宇宙。</p>
+                <div class="input-card">
+                  <div class="fake-textarea">“我觉得操场下面住着一只龙，它不是坏的，它在守着一个门。”</div>
+                  <div class="action-row"><span class="chip mint">🎙 用语音继续</span><span class="chip sky">✨ 生成今日作品</span><span class="chip rose">🌙 加入宇宙</span></div>
+                </div>
+              </section>
+
+              <section class="panel">
+                <h3>宇宙资产正在形成</h3>
+                <div class="asset-grid">
+                  <div class="asset a"><div class="icon">🐉</div><div><b>操场下的门龙</b><br><small>守门者 / 不坏 / 地下呼吸声</small></div></div>
+                  <div class="asset b"><div class="icon">🤖</div><div><b>太阳机器人</b><br><small>想去别的星球 / 害怕死亡</small></div></div>
+                  <div class="asset c"><div class="icon">🪐</div><div><b>会搬家的月亮</b><br><small>地点 / 夜晚 / 朋友信号</small></div></div>
+                </div>
+              </section>
+            </div>
+
+            <aside class="sidebar">
+              <div class="note yellow"><strong>今日作品</strong><p>《操场下面的呼吸声》：一只龙守着通往旧宇宙的门。</p></div>
+              <div class="note purple"><strong>家长可以这样问</strong><p>“如果那扇门打开了，你希望第一个进去的是谁？”</p></div>
+              <div class="note green"><strong>创作线状态</strong><p>3 条消息，2 个角色，1 个地点；适合继续扩写成绘本页。</p></div>
+            </aside>
+          </div>
+        </div>
+
+        <div class="caption">
+          这个方向把产品从“表单工具”改成“私人宇宙手册”：深绿负责安全和宇宙感，奶油纸负责亲子温度，彩色便签负责孩子灵感的跳跃感。
+        </div>
+      </div>
+
+      <div class="phone-wrap">
+        <div class="phone">
+          <div class="phone-screen">
+            <div class="status"><span>9:41</span><span>coco universe ✦</span></div>
+            <section class="mobile-hero">
+              <div class="mini">可可的今日入口</div>
+              <h2>把一句小想法，养成一个世界。</h2>
+              <p>今天可以从语音开始，也可以继续昨天那只地下龙。</p>
+            </section>
+
+            <section class="record-card">
+              <h3>记录新的灵感</h3>
+              <p>按住说话，或者输入孩子刚刚讲的那句话。</p>
+              <div class="mic"><span>按住说话</span><span>🎙</span></div>
+            </section>
+
+            <div class="mobile-tabs"><div class="on">今天</div><div>创作线</div><div>宇宙</div></div>
+
+            <section class="mobile-card">
+              <h4>操场下面的呼吸声</h4>
+              <p>它不是坏龙。它守着一扇门，只有听得懂月亮声音的人才能进去。</p>
+            </section>
+
+            <section class="mobile-card">
+              <h4>家长提示</h4>
+              <p>可以问：“这只龙什么时候会觉得孤单？”</p>
+            </section>
+
+            <div class="tiny-assets">
+              <div class="tiny">🐉<b>门龙</b></div>
+              <div class="tiny">🌕<b>会搬家的月亮</b></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</body>
+</html>

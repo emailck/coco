@@ -69,47 +69,47 @@ export function RegisterForm({
   return (
     <>
       {getErrorMessage(error) ? (
-        <div className="mt-6 rounded-2xl border border-red-200 bg-red-50/90 px-4 py-3 text-sm text-red-700">
+        <div className="mt-6 rounded-[24px] border border-[#f4d7d7] bg-white px-4 py-3 text-sm text-[#9f3434]">
           {getErrorMessage(error)}
         </div>
       ) : null}
 
       <form onSubmit={handleSubmit} className="mt-10 space-y-4">
         <div>
-          <label className="mb-2 block text-sm font-medium text-zinc-700">邀请码</label>
+          <label className="mb-2 block text-sm font-medium text-[#555555]">邀请码</label>
           <input
             name="inviteCode"
             required
             autoCapitalize="characters"
             value={inviteCode}
             onChange={(event) => setInviteCode(event.target.value)}
-            className="w-full rounded-2xl border border-[#e5e2dc] bg-[#f5f2ec] px-4 py-3.5 text-sm text-zinc-700 outline-none transition focus:border-[#6e8fd6] focus:bg-white"
+            className="w-full rounded-full border border-[#ededed] bg-white px-5 py-3.5 text-sm text-[#202020] shadow-[0_4px_18px_rgba(0,0,0,0.03)] outline-none transition focus:border-[#dff2ff]"
             placeholder="请输入邀请码"
           />
         </div>
 
         <div>
-          <label className="mb-2 block text-sm font-medium text-zinc-700">账号</label>
+          <label className="mb-2 block text-sm font-medium text-[#555555]">账号</label>
           <input
             name="account"
             required
             autoCapitalize="none"
             value={account}
             onChange={(event) => setAccount(event.target.value)}
-            className="w-full rounded-2xl border border-[#e5e2dc] bg-[#f5f2ec] px-4 py-3.5 text-sm text-zinc-700 outline-none transition focus:border-[#6e8fd6] focus:bg-white"
+            className="w-full rounded-full border border-[#ededed] bg-white px-5 py-3.5 text-sm text-[#202020] shadow-[0_4px_18px_rgba(0,0,0,0.03)] outline-none transition focus:border-[#dff2ff]"
             placeholder="请输入账号"
           />
         </div>
 
         <div>
-          <label className="mb-2 block text-sm font-medium text-zinc-700">密码</label>
+          <label className="mb-2 block text-sm font-medium text-[#555555]">密码</label>
           <input
             name="password"
             required
             type="password"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
-            className="w-full rounded-2xl border border-[#e5e2dc] bg-[#f5f2ec] px-4 py-3.5 text-sm text-zinc-700 outline-none transition focus:border-[#6e8fd6] focus:bg-white"
+            className="w-full rounded-full border border-[#ededed] bg-white px-5 py-3.5 text-sm text-[#202020] shadow-[0_4px_18px_rgba(0,0,0,0.03)] outline-none transition focus:border-[#dff2ff]"
             placeholder="请输入密码"
           />
         </div>
@@ -117,7 +117,7 @@ export function RegisterForm({
         <button
           type="submit"
           disabled={isSubmitting}
-          className="w-full rounded-2xl bg-[#6e8fd6] px-4 py-3.5 text-sm font-semibold text-white transition hover:bg-[#5f81cb] disabled:cursor-not-allowed disabled:opacity-70"
+          className="w-full rounded-full bg-[#dff2ff] px-4 py-3.5 text-sm font-semibold text-[#111111] transition hover:bg-[#cfeaff] disabled:cursor-not-allowed disabled:opacity-70"
         >
           {isSubmitting ? '创建中...' : '创建账户'}
         </button>
@@ -125,7 +125,7 @@ export function RegisterForm({
 
       <Link
         href="/login"
-        className="mt-3 flex w-full items-center justify-center rounded-2xl border border-[#d5e1f7] bg-[#f4f7ff] px-4 py-3.5 text-sm font-semibold text-zinc-700 transition hover:bg-[#ebf1ff]"
+        className="mt-3 flex w-full items-center justify-center rounded-full border border-[#ededed] bg-white px-4 py-3.5 text-sm font-semibold text-[#555555] transition hover:bg-[#f7f7f7]"
       >
         回到登录
       </Link>

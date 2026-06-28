@@ -190,15 +190,15 @@ export function AudioCaptureInput({ name, required = false }: AudioCaptureInputP
 
   return (
     <div className="space-y-3">
-      <div className="rounded-3xl border border-zinc-200 bg-white p-4">
+      <div className="rounded-[28px] border border-[#ededed] bg-white p-4 shadow-[0_4px_18px_rgba(0,0,0,0.03)]">
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
             onClick={recorderState === 'recording' ? stopRecording : startRecording}
             className={`rounded-full px-4 py-2 text-sm font-medium transition ${
               recorderState === 'recording'
-                ? 'bg-red-600 text-white hover:bg-red-500'
-                : 'bg-violet-100 text-violet-800 hover:bg-violet-200'
+                ? 'bg-[#202020] text-white hover:bg-[#111111]'
+                : 'bg-[#dff2ff] text-[#111111] hover:bg-[#cfeaff]'
             }`}
           >
             {recorderState === 'recording' ? '停止录音' : '直接录音'}
@@ -207,36 +207,36 @@ export function AudioCaptureInput({ name, required = false }: AudioCaptureInputP
           <button
             type="button"
             onClick={clearAudio}
-            className="rounded-full border border-zinc-200 bg-white px-4 py-2 text-sm text-zinc-700 transition hover:border-zinc-300 hover:bg-zinc-50"
+            className="rounded-full border border-[#ededed] bg-white px-4 py-2 text-sm text-[#555555] transition hover:bg-[#f7f7f7]"
           >
             清空
           </button>
 
           {recorderState === 'recording' ? (
-            <span className="rounded-full bg-red-50 px-3 py-1 text-xs font-medium text-red-700">
+            <span className="rounded-full bg-[#f7f7f7] px-3 py-1 text-xs font-medium text-[#555555]">
               录音中 {formatDuration(elapsedMs)}
             </span>
           ) : recorderState === 'processing' ? (
-            <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-medium text-amber-700">
+            <span className="rounded-full bg-[#f7f7f7] px-3 py-1 text-xs font-medium text-[#555555]">
               正在整理这段语音...
             </span>
           ) : selectedFileName ? (
-            <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700">
+            <span className="rounded-full bg-[#eff9ff] px-3 py-1 text-xs font-medium text-[#555555]">
               已准备 {selectedFileName}
             </span>
           ) : (
-            <span className="rounded-full bg-zinc-100 px-3 py-1 text-xs font-medium text-zinc-600">
+            <span className="rounded-full bg-[#f1f1f1] px-3 py-1 text-xs font-medium text-[#666666]">
               还没有录到语音
             </span>
           )}
         </div>
 
-        <p className="mt-3 text-sm leading-6 text-zinc-600">
+        <p className="mt-3 text-sm leading-6 text-[#666666]">
           优先支持直接录音；如果当前浏览器不支持，下面也可以直接选音频文件上传。
         </p>
 
         {errorMessage ? (
-          <div className="mt-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <div className="mt-3 rounded-[24px] border border-[#f4d7d7] bg-white px-4 py-3 text-sm text-[#9f3434]">
             {errorMessage}
           </div>
         ) : null}
@@ -263,11 +263,11 @@ export function AudioCaptureInput({ name, required = false }: AudioCaptureInputP
             setRecorderState('idle');
           }
         }}
-        className="w-full rounded-2xl border border-dashed border-zinc-300 bg-white px-4 py-4 text-sm text-zinc-600 file:mr-4 file:rounded-full file:border-0 file:bg-violet-100 file:px-3 file:py-2 file:text-sm file:text-violet-700"
+        className="w-full rounded-full border border-dashed border-[#ededed] bg-white px-4 py-4 text-sm text-[#666666] shadow-[0_4px_18px_rgba(0,0,0,0.03)] file:mr-4 file:rounded-full file:border-0 file:bg-[#dff2ff] file:px-3 file:py-2 file:text-sm file:text-[#111111]"
       />
 
       {!canRecord ? (
-        <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+        <div className="rounded-[24px] border border-[#ededed] bg-white px-4 py-3 text-sm text-[#666666]">
           当前浏览器没有可用的录音能力，继续使用文件上传即可。
         </div>
       ) : null}

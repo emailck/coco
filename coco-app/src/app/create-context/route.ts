@@ -17,9 +17,11 @@ export async function POST(request: Request) {
       childId: childName,
       text,
     });
-    target = created.commandApplied
-      ? `/result/${created.contextId}?notice=command_updated`
-      : `/result/${created.contextId}`;
+    const search = new URLSearchParams({
+      contextId: created.contextId,
+      ...(created.commandApplied ? { notice: 'command_updated' } : {}),
+    });
+    target = `/?${search.toString()}`;
   } catch (error) {
     if (error instanceof BackendError && error.status === 401) {
       redirect('/login');

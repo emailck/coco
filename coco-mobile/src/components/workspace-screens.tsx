@@ -3,7 +3,7 @@ import { Image, Pressable, ScrollView, Text, TextInput, View } from 'react-nativ
 import { formatDateLabel, getPreviewText, getRoleLabel, normalizeChineseText } from '../lib/mobile-format';
 import { STORY_STYLE_OPTIONS } from '../lib/story-style';
 import { styles } from '../styles/mobileStyles';
-import type { AiUpstreamPreference, AuthUser, ComposerMode, ContextDetail, ContextSummary, GeneratedItem, StoryStylePreference, StreamingGeneratedItem } from '../types';
+import type { AiUpstreamPreference, AuthUser, ComposerMode, ContextDetail, ContextSummary, GeneratedItem, LikedGeneratedItem, ParentInsightData, StoryStylePreference, StreamingGeneratedItem } from '../types';
 import { ConnectionCard } from './mobile-ui';
 
 export function CaptureScreen({
@@ -25,6 +25,7 @@ export function CaptureScreen({
   ttsStatusByGeneratedId,
   onReplayTts,
   onStopTts,
+  onToggleGeneratedLike,
   onReplayPendingVoice,
   onPickPhoto,
   onRemovePhoto,
@@ -56,6 +57,7 @@ export function CaptureScreen({
   ttsStatusByGeneratedId: Record<string, 'idle' | 'loading' | 'ready' | 'error'>;
   onReplayTts: (item: GeneratedItem) => void;
   onStopTts: () => void;
+  onToggleGeneratedLike: (item: GeneratedItem) => void;
   onReplayPendingVoice: (uri: string) => void;
   onPickPhoto: () => void;
   onRemovePhoto: () => void;
@@ -97,7 +99,7 @@ export function CaptureScreen({
         keyboardShouldPersistTaps="handled"
         onContentSizeChange={() => messageScrollRef.current?.scrollToEnd({ animated: true })}
       >
-        <ChatTranscript detail={detail} latestGenerated={latestGenerated} streamingGenerated={streamingGenerated} pendingThought={pendingThought} pendingVoice={pendingVoice} ttsStatusByGeneratedId={ttsStatusByGeneratedId} onReplayTts={onReplayTts} onStopTts={onStopTts} onReplayPendingVoice={onReplayPendingVoice} />
+        <ChatTranscript detail={detail} latestGenerated={latestGenerated} streamingGenerated={streamingGenerated} pendingThought={pendingThought} pendingVoice={pendingVoice} ttsStatusByGeneratedId={ttsStatusByGeneratedId} onReplayTts={onReplayTts} onStopTts={onStopTts} onToggleGeneratedLike={onToggleGeneratedLike} onReplayPendingVoice={onReplayPendingVoice} />
       </ScrollView>
       {selectedPhoto ? (
         <View style={styles.selectedPhotoBar}>
@@ -194,6 +196,7 @@ function ChatTranscript({
   ttsStatusByGeneratedId,
   onReplayTts,
   onStopTts,
+  onToggleGeneratedLike,
   onReplayPendingVoice,
 }: {
   detail: ContextDetail | null;
@@ -204,6 +207,7 @@ function ChatTranscript({
   ttsStatusByGeneratedId: Record<string, 'idle' | 'loading' | 'ready' | 'error'>;
   onReplayTts: (item: GeneratedItem) => void;
   onStopTts: () => void;
+  onToggleGeneratedLike: (item: GeneratedItem) => void;
   onReplayPendingVoice: (uri: string) => void;
 }) {
   const [thinkingFrame, setThinkingFrame] = useState(0);
@@ -241,6 +245,9 @@ function ChatTranscript({
           ))}
           {(item as StreamingGeneratedItem).isStreaming ? null : (
             <View style={styles.chatAudioActionRow}>
+              <Pressable style={[styles.chatLikeButton, item.likedByMe ? styles.chatLikeButtonActive : null]} onPress={() => onToggleGeneratedLike(item)}>
+                <Text style={[styles.chatLikeButtonText, item.likedByMe ? styles.chatLikeButtonTextActive : null]}>{item.likedByMe ? '♥ 已点心' : '♡ 点心'}</Text>
+              </Pressable>
               <Pressable style={styles.chatReplayButton} onPress={() => onReplayTts(item)}>
                 <Text style={styles.chatReplayButtonText}>
                   {ttsStatusByGeneratedId[item.id] === 'loading'
@@ -361,6 +368,169 @@ export function LibraryScreen({
                 <Text style={styles.libraryRowMeta}>{formatDateLabel(item.updatedAt)} · {item.childId}{selectedContextId === item.id ? ' · 当前' : ''}</Text>
               </View>
               <Text style={styles.libraryRowChevron}>›</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+    </View>
+  );
+}
+
+function InsightSection({ title, items, emptyText }: { title: string; items: string[]; emptyText: string }) {
+  return (
+    <View style={styles.parentInsightSection}>
+      <Text style={styles.parentSectionTitle}>{title}</Text>
+      {items.length ? items.map((item) => <Text key={item} style={styles.parentBulletText}>• {normalizeChineseText(item)}</Text>) : <Text style={styles.parentMutedText}>{emptyText}</Text>}
+    </View>
+  );
+}
+
+export function ParentInsightScreen({
+  data,
+  isLoading,
+  onRefresh,
+  onSelectContext,
+  onGoCapture,
+}: {
+  data: ParentInsightData | null;
+  isLoading: boolean;
+  onRefresh: () => void;
+  onSelectContext: (contextId: string) => void;
+  onGoCapture: () => void;
+}) {
+  const insight = data?.analysis.insight;
+  const providerLabel = data?.analysis.provider === 'heuristic' ? '本地分析' : data?.analysis.provider === 'anthropic' ? 'Anthropic 分析' : 'OpenAI 分析';
+
+  return (
+    <View style={styles.parentPage}>
+      <View style={styles.libraryHeader}>
+        <View style={styles.libraryTitleBlock}>
+          <Text style={styles.libraryEyebrow}>家长端</Text>
+          <Text style={styles.libraryTitle}>了解孩子</Text>
+        </View>
+        <Pressable style={styles.libraryRefreshButton} onPress={onRefresh}>
+          <Text style={styles.libraryRefreshText}>{isLoading ? '分析中…' : '刷新'}</Text>
+        </Pressable>
+      </View>
+
+      {!data ? (
+        <View style={styles.libraryEmptyCard}>
+          <Text style={styles.chatResultTitle}>{isLoading ? '正在整理记录' : '还没有记录'}</Text>
+          <Text style={styles.chatResultQuestion}>先记录一条孩子的灵感。</Text>
+          <Pressable style={styles.settingsPrimaryButton} onPress={onGoCapture}>
+            <Text style={styles.settingsPrimaryButtonText}>去记录一条灵感</Text>
+          </Pressable>
+        </View>
+      ) : (
+        <>
+          <View style={styles.parentHeroCard}>
+            <Text style={styles.detailEyebrow}>{data.child.name} 的最近创作</Text>
+            <Text style={styles.parentHeroTitle}>{normalizeChineseText(insight?.summary || '查看最近的会话、作品和问题。')}</Text>
+            <Text style={styles.parentMutedText}>{data.stats.sessionCount} 条会话 · {data.stats.creationCount} 个作品 · {providerLabel}</Text>
+          </View>
+
+          <View style={styles.parentStatsGrid}>
+            <View style={styles.parentStatCard}><Text style={styles.parentStatValue}>{data.stats.sessionCount}</Text><Text style={styles.parentStatLabel}>会话</Text></View>
+            <View style={styles.parentStatCard}><Text style={styles.parentStatValue}>{data.stats.creationCount}</Text><Text style={styles.parentStatLabel}>作品</Text></View>
+            <View style={styles.parentStatCard}><Text style={styles.parentStatValue}>{data.stats.questionCount}</Text><Text style={styles.parentStatLabel}>问题</Text></View>
+            <View style={styles.parentStatCard}><Text style={styles.parentStatValue}>{data.stats.activeDays}</Text><Text style={styles.parentStatLabel}>活跃天</Text></View>
+          </View>
+
+          <View style={styles.parentInsightCard}>
+            <InsightSection title="兴趣线索" items={insight?.interests || data.stats.topInterests || []} emptyText="还需要更多记录来判断兴趣。" />
+            <InsightSection title="表达优势" items={insight?.strengths || []} emptyText="继续积累几条创作后会更清楚。" />
+            <InsightSection title="孩子问过的问题" items={insight?.questions || []} emptyText="最近暂时没有明显问题句。" />
+            <InsightSection title="可能需要留意" items={insight?.possibleConcerns || []} emptyText="暂未看到需要特别留意的线索。" />
+            <InsightSection title="可以这样聊" items={insight?.conversationStarters || []} emptyText="继续记录后会生成更贴近孩子的问题。" />
+          </View>
+
+          <Text style={styles.detailSectionTitle}>最近会话</Text>
+          <View style={styles.libraryListGroup}>
+            {data.recentSessions.map((item) => (
+              <Pressable key={item.id} style={styles.libraryRow} onPress={() => onSelectContext(item.id)}>
+                <View style={styles.libraryRowContent}>
+                  <Text style={styles.libraryRowTitle} numberOfLines={1}>{item.title || '未命名对话'}</Text>
+                  <Text style={styles.libraryRowSummary} numberOfLines={2}>{item.summary || item.latestCreationTitle || '这条会话还在生长。'}</Text>
+                  <Text style={styles.libraryRowMeta}>{formatDateLabel(item.updatedAt)} · {item.childId} · {item.messageCount} 条消息</Text>
+                </View>
+                <Text style={styles.libraryRowChevron}>›</Text>
+              </Pressable>
+            ))}
+          </View>
+
+          <Text style={styles.detailSectionTitle}>孩子最近说了什么</Text>
+          <View style={styles.detailMessageList}>
+            {data.recentMessages.filter((message) => message.role === 'child').slice(0, 8).map((message) => (
+              <Pressable key={message.id} style={styles.detailMessageRow} onPress={() => onSelectContext(message.contextId)}>
+                <View style={styles.detailMessageTop}>
+                  <Text style={styles.detailMessageRole}>{message.childId}</Text>
+                  <Text style={styles.detailMessageTime}>{formatDateLabel(message.createdAt)}</Text>
+                </View>
+                <Text style={styles.detailMessageBody}>{normalizeChineseText(message.text || '暂时没有可读文本。')}</Text>
+              </Pressable>
+            ))}
+          </View>
+
+          <Text style={styles.detailSectionTitle}>最近作品</Text>
+          <View style={styles.parentCreationList}>
+            {data.recentCreations.slice(0, 6).map((item) => (
+              <Pressable key={item.id} style={styles.detailGeneratedCard} onPress={() => onSelectContext(item.contextId)}>
+                <Text style={styles.detailGeneratedTitle}>{item.title || '未命名作品'}</Text>
+                <Text style={styles.detailGeneratedText} numberOfLines={4}>{normalizeChineseText(item.summary || item.microStory || '还没有作品摘要。')}</Text>
+                {item.parentQuestions.slice(0, 2).map((question) => <Text key={question} style={styles.detailQuestionText}>{normalizeChineseText(question)}</Text>)}
+              </Pressable>
+            ))}
+          </View>
+        </>
+      )}
+    </View>
+  );
+}
+
+export function LikesScreen({
+  likes,
+  isLoadingLikes,
+  onRefresh,
+  onSelectContext,
+  onGoCapture,
+}: {
+  likes: LikedGeneratedItem[];
+  isLoadingLikes: boolean;
+  onRefresh: () => void;
+  onSelectContext: (contextId: string) => void;
+  onGoCapture: () => void;
+}) {
+  return (
+    <View style={styles.libraryPage}>
+      <View style={styles.libraryHeader}>
+        <View style={styles.libraryTitleBlock}>
+          <Text style={styles.libraryEyebrow}>我的喜欢</Text>
+          <Text style={styles.libraryTitle}>点心列表</Text>
+        </View>
+        <Pressable style={styles.libraryRefreshButton} onPress={onRefresh}>
+          <Text style={styles.libraryRefreshText}>{isLoadingLikes ? '刷新中…' : '刷新'}</Text>
+        </Pressable>
+      </View>
+
+      {likes.length === 0 ? (
+        <View style={styles.libraryEmptyCard}>
+          <Text style={styles.chatResultTitle}>还没有点心</Text>
+          <Text style={styles.chatResultQuestion}>在 AI 输出的故事下面点一下“♡ 点心”，喜欢的段落会收在这里。</Text>
+          <Pressable style={styles.settingsPrimaryButton} onPress={onGoCapture}>
+            <Text style={styles.settingsPrimaryButtonText}>去找喜欢的故事</Text>
+          </Pressable>
+        </View>
+      ) : (
+        <View style={styles.parentCreationList}>
+          {likes.map((item) => (
+            <Pressable key={item.id} style={styles.detailGeneratedCard} onPress={() => onSelectContext(item.contextId)}>
+              <View style={styles.likedCardHeader}>
+                <Text style={styles.detailGeneratedTitle} numberOfLines={1}>{item.title || item.contextTitle || '未命名作品'}</Text>
+                <Text style={styles.likedHeart}>♥</Text>
+              </View>
+              <Text style={styles.detailGeneratedText} numberOfLines={5}>{normalizeChineseText(item.microStory || item.summary || '还没有作品正文。')}</Text>
+              {item.parentQuestions.slice(0, 2).map((question) => <Text key={question} style={styles.detailQuestionText}>{normalizeChineseText(question)}</Text>)}
+              <Text style={styles.libraryRowMeta}>{formatDateLabel(item.likedAt)} · {item.childId}</Text>
             </Pressable>
           ))}
         </View>
@@ -713,3 +883,4 @@ export function SettingsScreen({
     </View>
   );
 }
+

@@ -15,7 +15,7 @@
 
 ## Work Guidance
 - Before editing, read this file and any child `AGENTS.md` on the target path.
-- For `coco-mobile` UI/design work, follow `38-移动端当前UI风格规范.md`: minimal white AI-chat style, black titles, grey helper text, white full-width divided lists/cards, capsule inputs/buttons, and pale-blue primary accents.
+- For `coco-mobile` and `coco-app` UI/design work, follow `38-移动端当前UI风格规范.md`: minimal white AI-chat style, black titles, grey helper text, white full-width divided lists/cards, capsule inputs/buttons, and pale-blue primary accents.
 - Treat earlier warm/private-universe previews as exploratory references only; do not apply them to production mobile UI unless explicitly requested.
 - Keep changes surgical and place one-off design explorations under `style-preview/`.
 

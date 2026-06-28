@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>coco soft glass notebook chat preview</title>
+  <style>
+    :root {
+      --bg: #fbfbfb;
+      --ink: #111111;
+      --text: #202020;
+      --muted: #8a8a8a;
+      --line: #ededed;
+      --line-2: #e5e5e5;
+      --bubble: #f7f7f7;
+      --bubble-user: #f1f1f1;
+      --blue: #dff2ff;
+      --blue-2: #eef8ff;
+      --cream: #f6efe4;
+      --cream-2: #fbf6ee;
+      --green: #e7f4ee;
+      --green-ink: #243b32;
+      --glass: rgba(255,255,255,.78);
+      --shadow: 0 18px 48px rgba(0,0,0,.08);
+      --soft-shadow: 0 8px 26px rgba(0,0,0,.045);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin:0;
+      min-height:100vh;
+      background:#f4f4f2;
+      color:var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    }
+    .canvas { width:min(1440px,100%); margin:0 auto; padding:36px; }
+    .header { display:flex; justify-content:space-between; align-items:center; margin-bottom:22px; gap:20px; }
+    .brand { display:flex; align-items:center; gap:12px; }
+    .mark { width:42px; height:42px; border-radius:18px; background:#fff; border:1px solid var(--line); display:grid; place-items:center; box-shadow:var(--soft-shadow); font-weight:900; }
+    .brand small { display:block; font-size:11px; letter-spacing:.16em; color:var(--muted); text-transform:uppercase; margin-bottom:2px; }
+    .brand strong { font-size:23px; letter-spacing:-.04em; }
+    .pill { padding:10px 16px; border-radius:999px; border:1px solid var(--line); background:rgba(255,255,255,.7); color:#666; font-size:13px; }
+
+    .grid { display:grid; grid-template-columns: 380px minmax(560px, 1fr) 340px; gap:28px; align-items:start; }
+    .phone-shell { border-radius:50px; padding:14px; background:#111; box-shadow:0 34px 90px rgba(0,0,0,.25); }
+    .phone { height:860px; border-radius:38px; overflow:hidden; background:var(--bg); position:relative; border:1px solid rgba(255,255,255,.1); }
+    .status { height:38px; display:flex; align-items:center; justify-content:space-between; padding:0 28px; font-size:13px; color:#666; }
+    .topbar { height:74px; display:flex; align-items:center; justify-content:space-between; padding:0 24px; }
+    .menu { font-size:34px; line-height:1; font-weight:500; }
+    .title { font-size:32px; font-weight:900; letter-spacing:-.055em; }
+    .icons { display:flex; align-items:center; gap:22px; font-size:30px; }
+    .messages { position:absolute; inset:112px 0 118px; overflow:hidden; padding:0 20px; display:flex; flex-direction:column; justify-content:flex-end; gap:12px; }
+    .empty-space { flex:1; min-height:180px; }
+    .date-chip { align-self:center; color:#aaa; font-size:13px; padding:7px 12px; border-radius:999px; background:rgba(247,247,247,.8); }
+    .bubble { max-width:92%; border-radius:28px; background:var(--bubble); padding:16px 18px; box-shadow:var(--soft-shadow); border:1px solid rgba(0,0,0,.025); color:var(--text); font-size:18px; line-height:1.55; }
+    .bubble.user { align-self:flex-end; max-width:78%; background:var(--bubble-user); }
+    .result { max-width:94%; border-radius:30px; background:rgba(247,247,247,.86); border:1px solid rgba(0,0,0,.035); padding:17px 18px; box-shadow:var(--soft-shadow); }
+    .result h3 { margin:0 0 8px; font-size:22px; letter-spacing:-.045em; }
+    .result p { margin:0 0 10px; color:#333; line-height:1.55; font-size:17px; }
+    .question { color:#777; font-size:14px; line-height:1.45; }
+    .composer { position:absolute; left:20px; right:20px; bottom:22px; min-height:76px; border-radius:38px; background:#fff; border:1px solid var(--line); box-shadow:0 14px 35px rgba(0,0,0,.16); display:flex; align-items:center; gap:12px; padding:10px 14px; }
+    .plus { width:48px; height:48px; display:grid; place-items:center; font-size:42px; font-weight:300; }
+    .placeholder { flex:1; color:#9b9b9b; font-size:25px; letter-spacing:-.02em; }
+    .round { width:58px; height:58px; border-radius:50%; background:var(--blue); display:grid; place-items:center; font-size:32px; font-weight:800; }
+    .wave { width:22px; height:34px; display:flex; align-items:center; justify-content:center; gap:4px; }
+    .wave i { width:5px; border-radius:999px; background:#111; display:block; } .wave i:nth-child(1){height:22px;} .wave i:nth-child(2){height:34px;} .wave i:nth-child(3){height:24px;}
+
+    .board { background:rgba(255,255,255,.72); border:1px solid rgba(255,255,255,.9); border-radius:42px; box-shadow:var(--shadow); overflow:hidden; }
+    .board-top { padding:24px 28px; border-bottom:1px solid var(--line); display:flex; align-items:center; justify-content:space-between; }
+    .board-title h1 { margin:0; font-size:48px; line-height:.98; letter-spacing:-.075em; }
+    .board-title p { margin:10px 0 0; color:#777; line-height:1.65; }
+    .mode { display:flex; gap:8px; padding:6px; border-radius:999px; background:#f6f6f6; border:1px solid var(--line); }
+    .mode span { padding:10px 14px; border-radius:999px; color:#777; font-weight:800; font-size:13px; }
+    .mode .on { background:#111; color:#fff; }
+    .board-body { display:grid; grid-template-columns:1.15fr 0.85fr; gap:20px; padding:24px; }
+    .hero-card { min-height:310px; border-radius:34px; background:#fff; border:1px solid var(--line); padding:30px; position:relative; overflow:hidden; box-shadow:var(--soft-shadow); }
+    .hero-card:after { content:""; position:absolute; width:210px; height:210px; border-radius:50%; right:-55px; bottom:-65px; background:var(--blue-2); border:1px solid #d8edf9; }
+    .badge { display:inline-flex; border-radius:999px; padding:8px 12px; background:var(--blue-2); color:#37708f; font-size:12px; font-weight:850; letter-spacing:.08em; }
+    .hero-card h2 { position:relative; z-index:1; margin:22px 0 12px; max-width:620px; font-size:42px; line-height:1.02; letter-spacing:-.075em; }
+    .hero-card p { position:relative; z-index:1; max-width:620px; margin:0; color:#777; font-size:16px; line-height:1.75; }
+    .cards { display:grid; gap:14px; }
+    .mini-card { border-radius:28px; padding:20px; border:1px solid var(--line); background:#fff; box-shadow:var(--soft-shadow); min-height:132px; }
+    .mini-card h3 { margin:0 0 8px; font-size:21px; letter-spacing:-.04em; }
+    .mini-card p { margin:0; color:#777; line-height:1.55; font-size:14px; }
+    .mini-card.green { background:var(--green); border-color:#d6eadf; }
+    .mini-card.cream { background:var(--cream-2); border-color:#ede1d1; }
+    .flow { margin-top:18px; display:grid; grid-template-columns:repeat(3,1fr); gap:14px; }
+    .flow-card { border-radius:28px; padding:20px; border:1px solid var(--line); background:#fff; min-height:150px; box-shadow:var(--soft-shadow); display:flex; flex-direction:column; justify-content:space-between; }
+    .flow-card b { font-size:20px; letter-spacing:-.045em; } .flow-card span { color:#888; font-size:13px; line-height:1.45; }
+    .flow-card:nth-child(2){background:var(--blue-2);} .flow-card:nth-child(3){background:var(--cream-2);}
+    .note { margin-top:18px; padding:18px 20px; border-radius:28px; background:#fff; border:1px solid var(--line); color:#777; line-height:1.7; }
+
+    .right-panel { display:grid; gap:18px; }
+    .spec { border-radius:34px; background:#fff; border:1px solid var(--line); box-shadow:var(--soft-shadow); padding:24px; }
+    .spec h2 { margin:0 0 12px; font-size:28px; letter-spacing:-.055em; }
+    .spec ul { margin:0; padding-left:20px; color:#666; line-height:1.8; }
+    .palette { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-top:16px; }
+    .swatch { height:72px; border-radius:20px; border:1px solid var(--line); display:flex; align-items:end; padding:10px; font-size:11px; color:#555; }
+
+    @media(max-width:1180px){.grid{grid-template-columns:1fr}.phone-shell{max-width:390px;margin:0 auto}.board-body{grid-template-columns:1fr}.right-panel{grid-template-columns:1fr 1fr}} 
+  </style>
+</head>
+<body>
+  <main class="canvas">
+    <header class="header">
+      <div class="brand"><div class="mark">co</div><div><small>style preview 04</small><strong>Soft Glass Notebook Chat</strong></div></div>
+      <div class="pill">基于当前最新极简聊天 UI：白底、悬浮输入胶囊、浅蓝语音按钮、轻卡片</div>
+    </header>
+
+    <section class="grid">
+      <div class="phone-shell">
+        <div class="phone">
+          <div class="status"><span>10:10</span><span>▾ ◼︎</span></div>
+          <div class="topbar"><div class="menu">☰</div><div class="title">coco</div><div class="icons"><span>↗</span><span>⋯</span></div></div>
+          <div class="messages">
+            <div class="empty-space"></div>
+            <div class="date-chip">今天 10:10</div>
+            <div class="bubble user">我觉得操场下面有一只龙</div>
+            <div class="result">
+              <h3>操场下面的呼吸声</h3>
+              <p>这只龙不是坏的。它守着一扇门，只有听得懂月亮声音的人才能进去。</p>
+              <div class="question">可以问：“如果那扇门打开了，你希望第一个进去的是谁？”</div>
+            </div>
+          </div>
+          <div class="composer"><div class="plus">＋</div><div class="placeholder">问问 coco</div><div class="round"><div class="wave"><i></i><i></i><i></i></div></div><div class="round">↑</div></div>
+        </div>
+      </div>
+
+      <div>
+        <section class="board">
+          <div class="board-top">
+            <div class="board-title"><h1>让 coco 像聊天一样接住灵感。</h1><p>不回到厚重仪表盘，而是在当前极简聊天 UI 上加入轻量“宇宙手册”层。</p></div>
+            <div class="mode"><span class="on">聊天</span><span>宇宙</span><span>家长</span></div>
+          </div>
+          <div class="board-body">
+            <div>
+              <div class="hero-card">
+                <div class="badge">当前主风格 / 清透聊天手册</div>
+                <h2>白底留给孩子说话，卡片负责把世界长出来。</h2>
+                <p>主界面保持空、轻、直接；生成结果、家长提问和宇宙资产用柔和玻璃卡片承载，避免回到复杂后台。</p>
+              </div>
+              <div class="flow">
+                <div class="flow-card"><b>收灵感</b><span>底部胶囊输入；语音和文字同级，不打断。</span></div>
+                <div class="flow-card"><b>长结果</b><span>结果作为聊天流里的轻卡片，而不是新后台页面。</span></div>
+                <div class="flow-card"><b>进宇宙</b><span>角色、怪兽、地点沉淀成可展开的小卡。</span></div>
+              </div>
+              <div class="note">推荐保留当前的黑白极简和浅蓝输入按钮；只在结果卡、宇宙资产和家长提示中引入奶油色、薄荷绿等低饱和层次。</div>
+            </div>
+            <aside class="cards">
+              <div class="mini-card green"><h3>宇宙资产浮层</h3><p>🐉 门龙 · 守门者 · 地下操场</p></div>
+              <div class="mini-card cream"><h3>家长提示</h3><p>“这只龙什么时候会觉得孤单？”</p></div>
+              <div class="mini-card"><h3>最近创作线</h3><p>操场下面的呼吸声 · 3 条消息 · 今天更新</p></div>
+            </aside>
+          </div>
+        </section>
+      </div>
+
+      <aside class="right-panel">
+        <div class="spec">
+          <h2>这版适合当前 UI 的原因</h2>
+          <ul>
+            <li>延续你已经改好的白底聊天体验。</li>
+            <li>保留底部悬浮输入胶囊作为核心记忆点。</li>
+            <li>用轻卡片表达“宇宙手册”，而不是重首页。</li>
+            <li>通透感来自留白、薄边框和轻阴影，不靠渐变。</li>
+          </ul>
+        </div>
+        <div class="spec">
+          <h2>建议色板</h2>
+          <div class="palette">
+            <div class="swatch" style="background:#fbfbfb">#fbfbfb</div>
+            <div class="swatch" style="background:#f7f7f7">#f7f7f7</div>
+            <div class="swatch" style="background:#dff2ff">#dff2ff</div>
+            <div class="swatch" style="background:#e7f4ee">#e7f4ee</div>
+            <div class="swatch" style="background:#fbf6ee">#fbf6ee</div>
+            <div class="swatch" style="background:#111111;color:white">#111111</div>
+          </div>
+        </div>
+      </aside>
+    </section>
+  </main>
+</body>
+</html>
+

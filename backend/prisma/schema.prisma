@@ -77,8 +77,22 @@ model GeneratedItem {
   universeHintsJson   Json?
   createdAt           DateTime        @default(now())
 
-  context       CreativeSession @relation(fields: [contextId], references: [id], onDelete: Cascade)
-  sourceMessage Message?        @relation(fields: [sourceMessageId], references: [id], onDelete: SetNull)
+  context       CreativeSession      @relation(fields: [contextId], references: [id], onDelete: Cascade)
+  sourceMessage Message?              @relation(fields: [sourceMessageId], references: [id], onDelete: SetNull)
+  likes         GeneratedItemLike[]
+}
+
+model GeneratedItemLike {
+  id              String        @id @default(cuid())
+  userId          String
+  generatedItemId String
+  createdAt       DateTime      @default(now())
+
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  generatedItem   GeneratedItem @relation(fields: [generatedItemId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, generatedItemId])
+  @@index([userId, createdAt])
 }
 
 model UniverseAsset {
@@ -104,6 +118,7 @@ model User {
   passwordHash String?
   displayName String
   aiUpstreamJson Json?
+  storyPreferenceJson Json?
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
 
@@ -111,6 +126,23 @@ model User {
   sessions    AuthSession[]
   contexts    CreativeSession[]
   assets      UniverseAsset[]
+  parentInsightReports ParentInsightReport[]
+  generatedItemLikes GeneratedItemLike[]
+}
+
+model ParentInsightReport {
+  id              String   @id @default(cuid())
+  userId          String
+  childId         String
+  provider        String
+  insightJson     Json
+  statsJson       Json
+  sourceRangeJson Json?
+  createdAt       DateTime @default(now())
+
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, childId, createdAt])
 }
 
 model InviteCode {

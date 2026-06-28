@@ -15,6 +15,7 @@
 - Existing-session text and voice continuation should use backend NDJSON streaming so story text appears sentence by sentence and sentence TTS is queued; result adjustment remains non-streaming unless explicitly changed.
 - Photo-assisted story creation uses `expo-image-picker` to upload an image first, then passes the returned image message id with the next text or voice continuation so backend vision can combine the photo and child input.
 - AI upstream settings in the mobile settings UI are backend account settings, not local-only preferences; choosing OpenAI/Anthropic with blank URL/key/model must leave backend defaults in effect.
+- Story segment “点心” likes are backend account state: chat cards toggle `/generated-items/:id/like`, and the “我的点心” drawer entry reads `/likes`.
 
 ## Work Guidance
 - Fastest JS/UI loop: `npm run start:lan` for Expo Go when native modules permit.

@@ -46,6 +46,27 @@ export type GeneratedItem = {
   parentQuestionsJson: string[] | null;
   universeHintsJson: GeneratedUniverseHints | null;
   createdAt: string;
+  likedByMe?: boolean;
+};
+
+
+export type LikedGeneratedItem = {
+  id: string;
+  generatedItemId: string;
+  contextId: string;
+  title: string | null;
+  summary: string | null;
+  microStory: string | null;
+  parentQuestions: string[];
+  createdAt: string;
+  likedAt: string;
+  contextTitle: string | null;
+  childId: string;
+};
+
+export type ToggleGeneratedItemLikeResult = {
+  generatedItemId: string;
+  liked: boolean;
 };
 
 export type ContextDetail = {
@@ -118,7 +139,6 @@ export type UploadAudioInput = {
 export type UploadAudioResult = {
   ok: boolean;
   filename: string;
-  savedPath: string;
   contextId: string;
   messageId: string;
   transcript: string | null;
@@ -169,6 +189,79 @@ export type UniverseListResult = {
   };
 };
 
+
+
+export type StoryPreference = {
+  style?: string;
+  length?: 'short' | 'medium' | 'long';
+  systemPrompt?: string;
+};
+
+export type AiUpstreamPreference = {
+  provider: 'default' | 'openai' | 'anthropic';
+  baseUrl?: string;
+  apiKey?: string;
+  model?: string;
+};
+
+export type ParentInsightData = {
+  child: { name: string; childCount: number };
+  stats: {
+    sessionCount: number;
+    messageCount: number;
+    childMessageCount: number;
+    creationCount: number;
+    questionCount: number;
+    activeDays: number;
+    assetCount: number;
+    childCount: number;
+    topInterests: string[];
+  };
+  analysis: {
+    provider: 'openai' | 'anthropic' | 'heuristic';
+    createdAt?: string;
+    insight: {
+      interests: string[];
+      strengths: string[];
+      questions: string[];
+      attentionSignals: string[];
+      concernLevel: 'none' | 'watch' | 'attention';
+      possibleConcerns: string[];
+      conversationStarters: string[];
+      summary: string;
+    };
+  } | null;
+  recentSessions: Array<{
+    id: string;
+    childId: string;
+    title: string | null;
+    summary: string | null;
+    updatedAt: string;
+    messageCount: number;
+    creationCount: number;
+    latestCreationTitle: string | null;
+  }>;
+  recentMessages: Array<{
+    id: string;
+    contextId: string;
+    contextTitle: string | null;
+    childId: string;
+    role: string;
+    type: string;
+    text: string;
+    createdAt: string;
+  }>;
+  recentCreations: Array<{
+    id: string;
+    contextId: string;
+    childId: string;
+    title: string | null;
+    summary: string | null;
+    microStory: string | null;
+    parentQuestions: string[];
+    createdAt: string;
+  }>;
+};
 export type ReviseContextResult = {
   messageId: string;
   generatedId: string;
@@ -363,5 +456,40 @@ export async function uploadAudio(input: UploadAudioInput) {
   return backendJson<UploadAudioResult>('/media/upload-audio', {
     method: 'POST',
     body: JSON.stringify(input),
+  });
+}
+export async function getParentInsights(options?: { analyze?: boolean }) {
+  return backendJson<ParentInsightData>(options?.analyze ? '/parent/insights?analyze=1' : '/parent/insights');
+}
+export async function getAiUpstreamSettings() {
+  return backendJson<{ aiUpstream: AiUpstreamPreference }>('/settings/ai-upstream');
+}
+
+export async function updateAiUpstreamSettings(aiUpstream: AiUpstreamPreference) {
+  return backendJson<{ aiUpstream: AiUpstreamPreference }>('/settings/ai-upstream', {
+    method: 'PUT',
+    body: JSON.stringify({ aiUpstream }),
+  });
+}
+export async function getStoryPreferenceSettings() {
+  return backendJson<{ storyPreference: StoryPreference }>('/settings/story-preference');
+}
+
+export async function updateStoryPreferenceSettings(storyPreference: StoryPreference) {
+  return backendJson<{ storyPreference: StoryPreference }>('/settings/story-preference', {
+    method: 'PUT',
+    body: JSON.stringify({ storyPreference }),
+  });
+}
+
+export async function listLikedGeneratedItems() {
+  const data = await backendJson<{ likes: LikedGeneratedItem[] }>('/likes');
+  return data.likes ?? [];
+}
+
+export async function toggleGeneratedItemLike(generatedItemId: string, liked: boolean) {
+  return backendJson<ToggleGeneratedItemLikeResult>(`/generated-items/${encodeURIComponent(generatedItemId)}/like`, {
+    method: 'POST',
+    body: JSON.stringify({ liked }),
   });
 }

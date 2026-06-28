@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>coco pinterest clear preview</title>
+  <style>
+    :root {
+      --bg: #faf7ef;
+      --cream: #fffdf8;
+      --ink: #232a26;
+      --muted: #6f766f;
+      --line: rgba(45, 58, 51, .13);
+      --line2: rgba(45, 58, 51, .2);
+      --forest: #20372f;
+      --forest2: #315749;
+      --red: #c84b45;
+      --red-soft: #f6e3dd;
+      --leaf: #dfeee5;
+      --blue: #e3edf8;
+      --sand: #f3ead8;
+      --rose: #f3e1e7;
+      --yellow: #f5e7b8;
+      --glass: rgba(255,255,255,.72);
+      --shadow: 0 18px 50px rgba(32, 55, 47, .11);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+      background: var(--bg);
+    }
+    .app { width: min(1440px, 100%); margin: 0 auto; padding: 28px 34px 44px; }
+
+    .top {
+      position: sticky; top: 0; z-index: 10;
+      display: flex; align-items: center; justify-content: space-between; gap: 18px;
+      margin: -28px -34px 26px; padding: 18px 34px;
+      background: rgba(250,247,239,.78); backdrop-filter: blur(18px);
+      border-bottom: 1px solid rgba(45,58,51,.08);
+    }
+    .brand { display:flex; align-items:center; gap: 12px; min-width: 170px; }
+    .logo { width:42px; height:42px; border-radius: 50%; display:grid; place-items:center; background: var(--red); color:white; font-weight: 900; box-shadow: 0 12px 26px rgba(200,75,69,.22); }
+    .brand strong { font-size: 22px; letter-spacing:-.04em; }
+    .nav { display:flex; gap: 6px; padding:5px; border-radius:999px; border:1px solid var(--line); background: rgba(255,255,255,.62); }
+    .nav span { padding:10px 14px; border-radius:999px; color:var(--muted); font-weight: 800; font-size: 13px; }
+    .nav .on { background: var(--ink); color:white; }
+    .search {
+      flex: 1; max-width: 520px; display:flex; align-items:center; gap:10px; border-radius:999px; border:1px solid var(--line); background:rgba(255,255,255,.72); padding: 12px 16px; color:var(--muted); font-size:14px;
+    }
+    .user { display:flex; align-items:center; gap:10px; color:var(--muted); font-size:13px; }
+    .avatar { width:36px; height:36px; border-radius:50%; background:var(--leaf); display:grid; place-items:center; border:1px solid var(--line); }
+
+    .hero {
+      display:grid; grid-template-columns: 1fr 360px; gap: 22px; margin-bottom: 24px;
+    }
+    .hero-card {
+      position:relative; overflow:hidden; border-radius: 36px; border:1px solid var(--line);
+      background: var(--glass); backdrop-filter: blur(16px); box-shadow: var(--shadow); padding: 34px;
+    }
+    .hero-card:after { content:""; position:absolute; width: 260px; height:260px; right:-80px; bottom:-90px; border:1px solid rgba(32,55,47,.12); border-radius:50%; background:rgba(223,238,229,.34); }
+    .eyebrow { display:inline-flex; align-items:center; gap:8px; border-radius:999px; padding: 8px 12px; background: var(--red-soft); color: #933b36; font-size:12px; font-weight:900; letter-spacing:.08em; }
+    h1 { position:relative; z-index:1; max-width: 760px; margin: 22px 0 14px; color:var(--forest); font-size: clamp(48px,5vw,74px); line-height:.96; letter-spacing:-.075em; }
+    .hero-card p { position:relative; z-index:1; max-width: 620px; margin:0; color:var(--muted); line-height:1.8; font-size:16px; }
+    .actions { display:flex; flex-wrap:wrap; gap:12px; margin-top:28px; position:relative; z-index:1; }
+    button { border:0; border-radius:999px; padding: 14px 18px; font-weight:900; font-size:14px; }
+    .primary { background: var(--red); color:white; box-shadow: 0 12px 26px rgba(200,75,69,.22); }
+    .secondary { background:white; color:var(--forest); border:1px solid var(--line); }
+
+    .capture-card { border-radius:36px; border:1px solid var(--line); background:rgba(255,255,255,.72); box-shadow:var(--shadow); padding: 24px; }
+    .capture-card h2 { margin:0 0 10px; font-size: 26px; letter-spacing:-.05em; color:var(--forest); }
+    .capture-card p { margin:0 0 18px; color:var(--muted); line-height:1.65; font-size:14px; }
+    .field { min-height: 136px; border-radius:26px; border:1px solid var(--line); background:#fff; padding:18px; color:#4d574f; line-height:1.7; }
+    .capture-actions { display:flex; gap:10px; margin-top:14px; }
+    .mini-btn { flex:1; border-radius:18px; padding: 13px 10px; text-align:center; font-size:13px; font-weight:900; border:1px solid var(--line); background: var(--leaf); }
+    .mini-btn:nth-child(2){ background:var(--yellow); }
+
+    .section-head { display:flex; align-items:end; justify-content:space-between; gap:16px; margin: 18px 0; }
+    .section-head h2 { margin:0; font-size: 30px; letter-spacing:-.055em; color:var(--forest); }
+    .section-head p { margin:0; color:var(--muted); font-size:14px; }
+    .filter { display:flex; gap:8px; flex-wrap:wrap; }
+    .filter span { border-radius:999px; padding: 9px 12px; background:rgba(255,255,255,.72); border:1px solid var(--line); font-size:12px; font-weight:850; color:var(--muted); }
+    .filter .active { background:var(--forest); color:white; }
+
+    .masonry { columns: 4 250px; column-gap: 18px; }
+    .pin { break-inside: avoid; margin: 0 0 18px; border-radius: 28px; overflow:hidden; border:1px solid var(--line); background: rgba(255,255,255,.74); box-shadow: 0 10px 28px rgba(32,55,47,.07); }
+    .pin-visual { min-height: var(--h, 210px); padding: 18px; display:flex; flex-direction:column; justify-content:space-between; background: var(--c, var(--leaf)); position:relative; }
+    .pin-visual:after { content:""; position:absolute; right:16px; top:16px; width:54px; height:54px; border-radius:50%; background:rgba(255,255,255,.38); border:1px solid rgba(45,58,51,.08); }
+    .pin-emoji { width:58px; height:58px; border-radius:20px; display:grid; place-items:center; background:rgba(255,255,255,.62); border:1px solid rgba(45,58,51,.09); font-size:30px; position:relative; z-index:1; }
+    .pin-title { position:relative; z-index:1; font-size:24px; line-height:1.08; letter-spacing:-.06em; font-weight:950; color:var(--forest); max-width: 210px; }
+    .pin-body { padding: 16px 17px 18px; }
+    .pin-body strong { display:block; margin-bottom:7px; color:var(--forest); font-size:17px; letter-spacing:-.025em; }
+    .pin-body p { margin:0; color:var(--muted); line-height:1.55; font-size:13px; }
+    .pin-meta { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-top:13px; color:#8a918b; font-size:12px; }
+    .save { border-radius:999px; background:var(--red); color:white; padding:7px 10px; font-weight:900; }
+
+    .phone-row { display:grid; grid-template-columns: 390px 1fr; gap: 24px; align-items:start; margin-top:34px; }
+    .phone-shell { border-radius:48px; padding:14px; background:#202a26; box-shadow:0 34px 90px rgba(31,43,38,.28); }
+    .phone { min-height:760px; border-radius:36px; overflow:hidden; background:var(--bg); border:1px solid rgba(255,255,255,.12); }
+    .phone-inner { padding:18px; }
+    .status { display:flex; justify-content:space-between; font-size:12px; color:var(--forest); padding:0 6px 14px; }
+    .mobile-search { border-radius:999px; background:white; border:1px solid var(--line); padding:13px 15px; color:var(--muted); font-size:13px; margin-bottom:14px; }
+    .mobile-title { margin: 0 0 14px; color:var(--forest); font-size:34px; line-height:1.02; letter-spacing:-.07em; }
+    .mobile-grid { columns: 2 150px; column-gap:10px; }
+    .mpin { break-inside:avoid; margin:0 0 10px; border-radius:22px; overflow:hidden; background:white; border:1px solid var(--line); }
+    .mpin .v { min-height:var(--mh,150px); background:var(--mc,var(--leaf)); padding:13px; display:flex; flex-direction:column; justify-content:space-between; font-size:28px; }
+    .mpin .t { padding:11px 12px; color:var(--forest); font-size:13px; line-height:1.35; font-weight:850; }
+    .mobile-plus { position:absolute; }
+
+    .explain { border-radius:32px; border:1px solid var(--line); background:rgba(255,255,255,.68); box-shadow:var(--shadow); padding:26px; }
+    .explain h2 { margin:0 0 12px; color:var(--forest); font-size:28px; letter-spacing:-.05em; }
+    .explain ul { margin:0; padding-left:20px; color:var(--muted); line-height:1.85; }
+
+    @media (max-width: 1100px) { .hero, .phone-row { grid-template-columns:1fr; } .top { position:static; flex-wrap:wrap; } .search { order:3; max-width:none; flex-basis:100%; } }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header class="top">
+      <div class="brand"><div class="logo">co</div><strong>coco</strong></div>
+      <nav class="nav"><span class="on">今日灵感</span><span>宇宙图鉴</span><span>创作线</span></nav>
+      <div class="search">🔎 搜索角色、怪兽、地点、孩子说过的话</div>
+      <div class="user"><div class="avatar">可</div>可可妈妈</div>
+    </header>
+
+    <section class="hero">
+      <div class="hero-card">
+        <div class="eyebrow">Pinterest-inspired / 灵感 Pin 墙</div>
+        <h1>把孩子的奇思妙想，收进一面会长大的灵感墙。</h1>
+        <p>这一版更像“儿童私人 Pinterest”：每个想法、角色、怪兽、地点都变成一张可保存、可继续创作的 Pin 卡。</p>
+        <div class="actions"><button class="primary">保存新的灵感</button><button class="secondary">浏览宇宙资产</button></div>
+      </div>
+      <div class="capture-card">
+        <h2>快速保存</h2>
+        <p>孩子刚说的话先不用整理，像发 Pin 一样收进宇宙。</p>
+        <div class="field">“操场下面有一只龙，它在守着一个门。”</div>
+        <div class="capture-actions"><div class="mini-btn">🎙 语音</div><div class="mini-btn">✨ 生成</div></div>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <div><h2>可可的宇宙 Pin 墙</h2><p>按内容形态浏览，而不是像后台列表一样管理。</p></div>
+        <div class="filter"><span class="active">全部</span><span>角色</span><span>怪兽</span><span>地点</span><span>故事</span><span>家长提示</span></div>
+      </div>
+
+      <div class="masonry">
+        <article class="pin"><div class="pin-visual" style="--h:260px;--c:var(--leaf)"><div class="pin-emoji">🐉</div><div class="pin-title">操场下面的门龙</div></div><div class="pin-body"><strong>怪兽 / 守门者</strong><p>它不是坏的，它在守着一扇只有月亮声音能打开的门。</p><div class="pin-meta"><span>来自 3 条消息</span><span class="save">保存</span></div></div></article>
+        <article class="pin"><div class="pin-visual" style="--h:190px;--c:var(--yellow)"><div class="pin-emoji">✨</div><div class="pin-title">今日作品</div></div><div class="pin-body"><strong>《操场下面的呼吸声》</strong><p>一篇适合继续扩写成绘本第一页的微故事。</p><div class="pin-meta"><span>今天 09:42</span><span class="save">继续</span></div></div></article>
+        <article class="pin"><div class="pin-visual" style="--h:320px;--c:var(--blue)"><div class="pin-emoji">🪐</div><div class="pin-title">会搬家的月亮</div></div><div class="pin-body"><strong>地点 / 信号</strong><p>它每晚换一个位置，只有真正需要帮助的人才看得到。</p><div class="pin-meta"><span>宇宙资产</span><span class="save">保存</span></div></div></article>
+        <article class="pin"><div class="pin-visual" style="--h:230px;--c:var(--rose)"><div class="pin-emoji">🤖</div><div class="pin-title">太阳机器人</div></div><div class="pin-body"><strong>角色 / 远行者</strong><p>他说不想死亡，想变成机器人去别的星球。</p><div class="pin-meta"><span>上周</span><span class="save">继续</span></div></div></article>
+        <article class="pin"><div class="pin-visual" style="--h:170px;--c:var(--sand)"><div class="pin-emoji">💬</div><div class="pin-title">家长可以这样问</div></div><div class="pin-body"><strong>亲子对话</strong><p>“如果那扇门打开了，你希望第一个进去的是谁？”</p><div class="pin-meta"><span>提示卡</span><span class="save">收藏</span></div></div></article>
+        <article class="pin"><div class="pin-visual" style="--h:280px;--c:#e8eee6"><div class="pin-emoji">🗺️</div><div class="pin-title">地下操场地图</div></div><div class="pin-body"><strong>地点 / 未完成</strong><p>操场下面有三层：呼吸层、旧门层、月亮回声层。</p><div class="pin-meta"><span>需要补充</span><span class="save">编辑</span></div></div></article>
+        <article class="pin"><div class="pin-visual" style="--h:210px;--c:#edf0e8"><div class="pin-emoji">🌱</div><div class="pin-title">新故事种子</div></div><div class="pin-body"><strong>火花</strong><p>门龙其实在等一个不会害怕黑暗的小朋友。</p><div class="pin-meta"><span>刚生成</span><span class="save">加入</span></div></div></article>
+        <article class="pin"><div class="pin-visual" style="--h:240px;--c:#e7ecef"><div class="pin-emoji">🎧</div><div class="pin-title">语音原话</div></div><div class="pin-body"><strong>孩子原始表达</strong><p>保留原话，让家长知道哪些是孩子自己的想法。</p><div class="pin-meta"><span>0:18</span><span class="save">播放</span></div></div></article>
+      </div>
+    </section>
+
+    <section class="phone-row">
+      <div class="phone-shell"><div class="phone"><div class="phone-inner">
+        <div class="status"><span>9:41</span><span>coco pins ✦</span></div>
+        <div class="mobile-search">🔎 搜索可可的宇宙</div>
+        <h2 class="mobile-title">今天收到了 3 个新灵感</h2>
+        <div class="mobile-grid">
+          <div class="mpin"><div class="v" style="--mh:170px;--mc:var(--leaf)">🐉<b></b></div><div class="t">操场下面的门龙</div></div>
+          <div class="mpin"><div class="v" style="--mh:120px;--mc:var(--yellow)">✨</div><div class="t">今日作品</div></div>
+          <div class="mpin"><div class="v" style="--mh:210px;--mc:var(--blue)">🪐</div><div class="t">会搬家的月亮</div></div>
+          <div class="mpin"><div class="v" style="--mh:150px;--mc:var(--rose)">💬</div><div class="t">家长可以这样问</div></div>
+          <div class="mpin"><div class="v" style="--mh:135px;--mc:var(--sand)">🎙</div><div class="t">孩子原始语音</div></div>
+        </div>
+      </div></div></div>
+
+      <div class="explain">
+        <h2>这个方向适合什么？</h2>
+        <ul>
+          <li>适合“素材库 / 宇宙资产”页面：角色、怪兽、地点、故事天然适合 Pin 卡。</li>
+          <li>比前两版更偏生活方式和灵感收集，家长更容易理解“每天看看孩子脑子里长出了什么”。</li>
+          <li>需要注意：不能太像公开社区，所以要弱化分享、点赞，强化“私人收藏”和“继续创作”。</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

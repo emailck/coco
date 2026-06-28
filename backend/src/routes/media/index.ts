@@ -26,6 +26,40 @@ function safeUploadName(filename: string, fallbackPrefix: string) {
   return `${stem}-${randomUUID()}${safeExt}`;
 }
 
+
+const MAX_IMAGE_UPLOAD_BYTES = Number(process.env.MAX_IMAGE_UPLOAD_BYTES || 5 * 1024 * 1024);
+const MAX_AUDIO_UPLOAD_BYTES = Number(process.env.MAX_AUDIO_UPLOAD_BYTES || 12 * 1024 * 1024);
+
+function decodeBase64Upload(contentBase64: string, maxBytes: number) {
+  const normalized = contentBase64.trim();
+  if (!/^[A-Za-z0-9+/=\r\n]+$/.test(normalized)) {
+    return null;
+  }
+
+  const buffer = Buffer.from(normalized, 'base64');
+  if (buffer.length === 0 || buffer.length > maxBytes || buffer.toString('base64').replace(/=+$/, '') !== normalized.replace(/[\r\n]/g, '').replace(/=+$/, '')) {
+    return null;
+  }
+
+  return buffer;
+}
+
+function getUploadsDir() {
+  return path.resolve(process.env.UPLOADS_DIR?.trim() || path.join(process.cwd(), 'uploads'));
+}
+
+function saveUploadFile(filename: string, fallbackPrefix: string, contentBase64: string, maxBytes: number) {
+  const buffer = decodeBase64Upload(contentBase64, maxBytes);
+  if (!buffer) return null;
+
+  const uploadsDir = getUploadsDir();
+  fs.mkdirSync(uploadsDir, { recursive: true });
+  const safeName = safeUploadName(filename, fallbackPrefix);
+  const savedPath = path.join(uploadsDir, safeName);
+  fs.writeFileSync(savedPath, buffer, { flag: 'wx' });
+  return { safeName, savedPath };
+}
+
 function pickPhotoMessageIds(value: unknown) {
   return Array.isArray(value)
     ? value.filter((item): item is string => typeof item === 'string' && Boolean(item.trim())).map((item) => item.trim()).slice(-3)
@@ -60,12 +94,11 @@ const mediaRoute: FastifyPluginAsync = async (fastify) => {
         return reply.status(400).send({ error: 'unsupported_image_type' });
       }
 
-      const uploadsDir = path.join(process.cwd(), 'uploads');
-      fs.mkdirSync(uploadsDir, { recursive: true });
-
-      const safeName = safeUploadName(body?.filename?.trim() || 'photo.jpg', 'photo');
-      const savedPath = path.join(uploadsDir, safeName);
-      fs.writeFileSync(savedPath, Buffer.from(contentBase64, 'base64'));
+      const saved = saveUploadFile(body?.filename?.trim() || 'photo.jpg', 'photo', contentBase64, MAX_IMAGE_UPLOAD_BYTES);
+      if (!saved) {
+        return reply.status(400).send({ error: 'invalid_image_upload' });
+      }
+      const { safeName, savedPath } = saved;
 
       let contextId = body?.contextId?.trim();
       if (!contextId) {
@@ -112,7 +145,6 @@ const mediaRoute: FastifyPluginAsync = async (fastify) => {
       return {
         ok: true,
         filename: safeName,
-        savedPath,
         contextId,
         messageId: message.id,
         mimeType,
@@ -153,12 +185,11 @@ const mediaRoute: FastifyPluginAsync = async (fastify) => {
         return reply.status(400).send({ error: 'contentBase64 is required' });
       }
 
-      const uploadsDir = path.join(process.cwd(), 'uploads');
-      fs.mkdirSync(uploadsDir, { recursive: true });
-
-      const safeName = safeUploadName(filename, 'audio');
-      const savedPath = path.join(uploadsDir, safeName);
-      fs.writeFileSync(savedPath, Buffer.from(contentBase64, 'base64'));
+      const saved = saveUploadFile(filename, 'audio', contentBase64, MAX_AUDIO_UPLOAD_BYTES);
+      if (!saved) {
+        return reply.status(400).send({ error: 'invalid_audio_upload' });
+      }
+      const { safeName, savedPath } = saved;
 
       let contextId = body?.contextId?.trim();
       if (!contextId) {
@@ -291,7 +322,6 @@ const mediaRoute: FastifyPluginAsync = async (fastify) => {
       return {
         ok: true,
         filename: safeName,
-        savedPath,
         contextId,
         messageId: message.id,
         transcript,
@@ -349,12 +379,12 @@ const mediaRoute: FastifyPluginAsync = async (fastify) => {
     });
 
     try {
-      const uploadsDir = path.join(process.cwd(), 'uploads');
-      fs.mkdirSync(uploadsDir, { recursive: true });
-
-      const safeName = safeUploadName(filename, 'audio');
-      const savedPath = path.join(uploadsDir, safeName);
-      fs.writeFileSync(savedPath, Buffer.from(contentBase64, 'base64'));
+      const saved = saveUploadFile(filename, 'audio', contentBase64, MAX_AUDIO_UPLOAD_BYTES);
+      if (!saved) {
+        writeStreamEvent(reply, { event: 'error', error: 'invalid_audio_upload' });
+        return;
+      }
+      const { savedPath } = saved;
 
       let contextId = body?.contextId?.trim();
       if (!contextId) {
@@ -521,7 +551,7 @@ const mediaRoute: FastifyPluginAsync = async (fastify) => {
       });
     } catch (error) {
       fastify.log.error(error, 'POST /media/upload-audio/stream failed');
-      writeStreamEvent(reply, { event: 'error', error: error instanceof Error ? error.message : 'upload_audio_stream_failed' });
+      writeStreamEvent(reply, { event: 'error', error: 'upload_audio_stream_failed' });
     } finally {
       reply.raw.end();
     }

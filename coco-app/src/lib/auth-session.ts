@@ -14,7 +14,7 @@ export function getAuthCookieOptions(requestUrl?: string, maxAge = 60 * 60 * 24 
 
   return {
     httpOnly: true,
-    sameSite: 'lax' as const,
+    sameSite: 'strict' as const,
     path: '/',
     secure,
     maxAge,

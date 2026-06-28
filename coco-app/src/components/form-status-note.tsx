@@ -20,10 +20,10 @@ export function FormStatusNote({ pendingText, idleText, className }: FormStatusN
     <div
       className={
         className ||
-        `rounded-2xl border px-4 py-3 text-sm ${
+        `rounded-[24px] border px-4 py-3 text-sm ${
           pending
-            ? 'border-sky-200 bg-sky-50 text-sky-800'
-            : 'border-zinc-200 bg-white text-zinc-600'
+            ? 'border-[#dff2ff] bg-[#eff9ff] text-[#555555]'
+            : 'border-[#ededed] bg-white text-[#666666]'
         }`
       }
     >

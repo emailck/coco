@@ -3,6 +3,7 @@ import { logError, logInfo } from '../lib/logger';
 import type { StoryOutput } from './story-generator';
 import type { SessionStoryConfig, StoryReferenceImage } from './session-config';
 import { formatSessionContextTurns } from './session-context';
+import { CHILD_SAFE_PROMPT_REQUIREMENTS, CHILD_SAFE_SYSTEM_INSTRUCTION } from './story-safety';
 
 function buildStyleInstruction(style?: string) {
   if (!style) {
@@ -117,6 +118,7 @@ export async function generateStoryFromIdeaWithOpenAI(
 }
 
 要求：
+${CHILD_SAFE_PROMPT_REQUIREMENTS}
 - 所有中文字段必须使用简体中文，不要输出繁体字
 - 不要成人化
 - 不要作文腔
@@ -147,7 +149,7 @@ ${historyBlock ? `同一创作线历史上下文（按时间顺序）：\n${hist
       body: JSON.stringify({
         model,
         messages: [
-          { role: 'system', content: 'You generate structured JSON for a children private universe creativity product. Always write Chinese text in Simplified Chinese, never Traditional Chinese.' },
+          { role: 'system', content: `${CHILD_SAFE_SYSTEM_INSTRUCTION} You generate structured JSON for a children private universe creativity product. Always write Chinese text in Simplified Chinese, never Traditional Chinese.` },
           { role: 'user', content: buildOpenAIUserContent(prompt, config.referenceImages) },
         ],
         temperature: 0.8,
@@ -229,6 +231,7 @@ ${JSON.stringify(currentStory, null, 2)}
 ${instruction}
 
 要求：
+${CHILD_SAFE_PROMPT_REQUIREMENTS}
 - 所有中文字段必须使用简体中文，不要输出繁体字
 - 这是“调整当前结果”，不是“开启新故事”
 - 尽量保留原来这条创作线的核心设定
@@ -257,7 +260,7 @@ ${instruction}
       body: JSON.stringify({
         model,
         messages: [
-          { role: 'system', content: 'You revise previously generated structured JSON for a children private universe creativity product. Always write Chinese text in Simplified Chinese, never Traditional Chinese.' },
+          { role: 'system', content: `${CHILD_SAFE_SYSTEM_INSTRUCTION} You revise previously generated structured JSON for a children private universe creativity product. Always write Chinese text in Simplified Chinese, never Traditional Chinese.` },
           { role: 'user', content: prompt },
         ],
         temperature: 0.8,

@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { AuthForm, Banner, ConnectionCard, HeroCard, RecordingPanel } from './src/components/mobile-ui';
-import { CaptureScreen, DetailScreen, LibraryScreen, SettingsScreen } from './src/components/workspace-screens';
+import { CaptureScreen, DetailScreen, LibraryScreen, LikesScreen, ParentInsightScreen, SettingsScreen } from './src/components/workspace-screens';
 import { useAuthSession } from './src/hooks/useAuthSession';
 import { useContexts } from './src/hooks/useContexts';
 import {
@@ -31,6 +31,8 @@ import type {
   BannerState,
   ComposerMode,
   GeneratedItem,
+  LikedGeneratedItem,
+  ParentInsightData,
   PendingAudioRetry,
   RecordingTarget,
   ReviseResult,
@@ -71,6 +73,10 @@ function AppContent() {
   const [isAdjustingText, setIsAdjustingText] = useState(false);
   const [isUploadingAudio, setIsUploadingAudio] = useState(false);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+  const [parentInsightData, setParentInsightData] = useState<ParentInsightData | null>(null);
+  const [likedItems, setLikedItems] = useState<LikedGeneratedItem[]>([]);
+  const [isLoadingLikes, setIsLoadingLikes] = useState(false);
+  const [isLoadingParentInsights, setIsLoadingParentInsights] = useState(false);
   const [recordingTarget, setRecordingTarget] = useState<RecordingTarget | null>(null);
   const [pendingAudioRetry, setPendingAudioRetry] = useState<PendingAudioRetry | null>(null);
   const [banner, setBanner] = useState<BannerState>(null);
@@ -102,6 +108,8 @@ function AppContent() {
     setPendingThought(null);
     setPendingVoice(null);
     setStreamingGenerated(null);
+    setParentInsightData(null);
+    setLikedItems([]);
     streamingSentenceAudioRef.current = { text: '', uris: [], promises: [] };
   }, []);
 
@@ -181,6 +189,8 @@ function AppContent() {
       setWorkspaceScreen('capture');
       setPendingAudioRetry(null);
       setSelectedPhoto(null);
+      setParentInsightData(null);
+      setLikedItems([]);
     }
   }, [authUser?.id]);
 
@@ -222,6 +232,16 @@ function AppContent() {
 
   const latestGenerated = detail?.generatedItems?.[detail.generatedItems.length - 1] ?? null;
   const selectedSummary = selectedContextId ? contexts.find((item) => item.id === selectedContextId) ?? null : null;
+
+  useEffect(() => {
+    if (!authToken || workspaceScreen !== 'parent' || parentInsightData || isLoadingParentInsights) return;
+    void loadParentInsights();
+  }, [authToken, workspaceScreen, parentInsightData, isLoadingParentInsights]);
+
+  useEffect(() => {
+    if (!authToken || workspaceScreen !== 'likes' || likedItems.length || isLoadingLikes) return;
+    void loadLikedItems();
+  }, [authToken, workspaceScreen, likedItems.length, isLoadingLikes]);
 
 
   function getGeneratedSpeechText(item: GeneratedItem) {
@@ -453,6 +473,7 @@ function AppContent() {
   }
 
   async function streamContinueText(targetContextId: string, text: string, style: string | null, photoMessageIds: string[] = []) {
+    setParentInsightData(null);
     let doneProvider: StoryStreamDone['storyProvider'] | null = null;
     let doneGeneratedId: string | null = null;
     streamingSentenceAudioRef.current = { text: '', uris: [], promises: [] };
@@ -539,6 +560,7 @@ function AppContent() {
       );
       setPendingAudioRetry(null);
       setSelectedPhoto(null);
+      setParentInsightData(null);
       pendingAutoplayGeneratedIdRef.current = created.commandApplied ? null : created.generatedId;
       await refreshAfterMutation(
         created.contextId,
@@ -640,6 +662,40 @@ function AppContent() {
     }
   }
 
+
+  async function loadLikedItems(showSuccess = false) {
+    if (!authToken) return void setBanner({ tone: 'warning', message: '先登录，再查看点心列表。' });
+    setIsLoadingLikes(true);
+    try {
+      const result = await authorizedJson<{ likes: LikedGeneratedItem[] }>('/likes');
+      setLikedItems(result.likes || []);
+      if (showSuccess) setBanner({ tone: 'success', message: '已刷新点心列表。' });
+    } catch (error) {
+      if (error instanceof Error && error.message === 'unauthorized') return;
+      setBanner({ tone: 'error', message: `读取点心列表失败：${error instanceof Error ? error.message : 'unknown_error'}` });
+    } finally {
+      setIsLoadingLikes(false);
+    }
+  }
+
+  async function handleToggleGeneratedLike(item: GeneratedItem) {
+    if (!authToken) return void setBanner({ tone: 'warning', message: '先登录，再点心喜欢的故事。' });
+    const nextLiked = !item.likedByMe;
+    try {
+      await authorizedJson<{ generatedItemId: string; liked: boolean }>(`/generated-items/${encodeURIComponent(item.id)}/like`, {
+        method: 'POST',
+        body: JSON.stringify({ liked: nextLiked }),
+      });
+      const contextId = item.contextId || selectedContextId;
+      if (contextId) await loadContextDetail(contextId);
+      if (workspaceScreen === 'likes' || nextLiked) void loadLikedItems();
+      setBanner({ tone: 'success', message: nextLiked ? '已加入点心列表。' : '已从点心列表移除。' });
+    } catch (error) {
+      if (error instanceof Error && error.message === 'unauthorized') return;
+      setBanner({ tone: 'error', message: `点心失败：${error instanceof Error ? error.message : 'unknown_error'}` });
+    }
+  }
+
   async function handleSaveAiUpstreamPreference(nextPreference: AiUpstreamPreference) {
     if (!authToken) return void setBanner({ tone: 'warning', message: '先登录，再保存 AI 上游设置。' });
 
@@ -656,6 +712,20 @@ function AppContent() {
     }
   }
 
+  async function loadParentInsights(showSuccess = false) {
+    if (!authToken) return void setBanner({ tone: 'warning', message: '先登录，再查看家长端。' });
+    setIsLoadingParentInsights(true);
+    try {
+      const data = await authorizedJson<ParentInsightData>('/parent/insights');
+      setParentInsightData(data);
+      if (showSuccess) setBanner({ tone: 'success', message: '已刷新家长端洞察。' });
+    } catch (error) {
+      if (error instanceof Error && error.message === 'unauthorized') return;
+      setBanner({ tone: 'error', message: `读取家长端失败：${error instanceof Error ? error.message : 'unknown_error'}` });
+    } finally {
+      setIsLoadingParentInsights(false);
+    }
+  }
   async function handlePickPhoto() {
     if (!authToken) return void setBanner({ tone: 'warning', message: '先登录，再添加照片。' });
 
@@ -735,6 +805,7 @@ function AppContent() {
         pendingAutoplayGeneratedIdRef.current = generatedId;
       },
       onUploaded: () => {
+        setParentInsightData(null);
         setSelectedPhoto(null);
         setPendingVoice(null);
         setPendingThought(null);
@@ -792,6 +863,7 @@ function AppContent() {
         throw new Error('missing_stream_done');
       }
 
+      setParentInsightData(null);
       await refreshAfterMutation(
         donePayload.contextId,
         `语音已逐句输出。转写=${donePayload.transcriptionStatus}${donePayload.transcriptionProvider ? `(${donePayload.transcriptionProvider})` : ''}，生成=${donePayload.storyStatus}${donePayload.storyProvider ? `(${donePayload.storyProvider})` : ''}。`,
@@ -955,6 +1027,7 @@ function AppContent() {
         ttsStatusByGeneratedId={ttsStatusByGeneratedId}
         onReplayTts={(item) => void speakGeneratedItem(item)}
         onStopTts={stopPlayback}
+        onToggleGeneratedLike={(item) => void handleToggleGeneratedLike(item)}
         onReplayPendingVoice={(uri) => void playPendingVoice(uri)}
         onPickPhoto={() => void handlePickPhoto()}
         onRemovePhoto={() => setSelectedPhoto(null)}
@@ -996,6 +1069,12 @@ function AppContent() {
           </Pressable>
           <Pressable style={styles.drawerAction} onPress={() => { setBanner(null); setWorkspaceScreen('library'); setIsDrawerOpen(false); }}>
             <Text style={styles.drawerActionIcon}>⌘</Text><Text style={styles.drawerActionText}>内容库</Text>
+          </Pressable>
+          <Pressable style={styles.drawerAction} onPress={() => { setBanner(null); setWorkspaceScreen('likes'); setIsDrawerOpen(false); void loadLikedItems(); }}>
+            <Text style={styles.drawerActionIcon}>♡</Text><Text style={styles.drawerActionText}>我的点心</Text>
+          </Pressable>
+          <Pressable style={styles.drawerAction} onPress={() => { setBanner(null); setWorkspaceScreen('parent'); setIsDrawerOpen(false); void loadParentInsights(); }}>
+            <Text style={styles.drawerActionIcon}>◉</Text><Text style={styles.drawerActionText}>家长端</Text>
           </Pressable>
           <Text style={styles.drawerSectionTitle}>笔记本</Text>
           <Pressable style={styles.drawerAction} onPress={() => { setBanner(null); setWorkspaceScreen('capture'); clearCurrentContext(); setNewIdea(''); setIsDrawerOpen(false); }}>
@@ -1062,6 +1141,24 @@ function AppContent() {
                   selectedContextId={selectedContextId}
                   isLoadingContexts={isLoadingContexts}
                   onRefresh={() => void loadContexts()}
+                  onSelectContext={(contextId) => void loadContextDetail(contextId).then((loaded) => loaded && setWorkspaceScreen('detail'))}
+                  onGoCapture={() => setWorkspaceScreen('capture')}
+                />
+              ) : null}
+              {workspaceScreen === 'likes' ? (
+                <LikesScreen
+                  likes={likedItems}
+                  isLoadingLikes={isLoadingLikes}
+                  onRefresh={() => void loadLikedItems(true)}
+                  onSelectContext={(contextId) => void loadContextDetail(contextId).then((loaded) => loaded && setWorkspaceScreen('detail'))}
+                  onGoCapture={() => setWorkspaceScreen('capture')}
+                />
+              ) : null}
+              {workspaceScreen === 'parent' ? (
+                <ParentInsightScreen
+                  data={parentInsightData}
+                  isLoading={isLoadingParentInsights}
+                  onRefresh={() => void loadParentInsights(true)}
                   onSelectContext={(contextId) => void loadContextDetail(contextId).then((loaded) => loaded && setWorkspaceScreen('detail'))}
                   onGoCapture={() => setWorkspaceScreen('capture')}
                 />
@@ -1146,3 +1243,4 @@ function AppContent() {
     </SafeAreaView>
   );
 }
+

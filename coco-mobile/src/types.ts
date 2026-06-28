@@ -27,6 +27,21 @@ export type GeneratedItem = {
   parentQuestionsJson: string[] | null;
   universeHintsJson: { likelyAssetType?: string; possibleTags?: string[] } | null;
   createdAt: string;
+  likedByMe?: boolean;
+};
+
+export type LikedGeneratedItem = {
+  id: string;
+  generatedItemId: string;
+  contextId: string;
+  title: string | null;
+  summary: string | null;
+  microStory: string | null;
+  parentQuestions: string[];
+  createdAt: string;
+  likedAt: string;
+  contextTitle: string | null;
+  childId: string;
 };
 
 export type StreamingGeneratedItem = GeneratedItem & {
@@ -99,7 +114,63 @@ export type AuthResult = {
 
 export type BannerTone = 'info' | 'success' | 'warning' | 'error';
 export type BannerState = { tone: BannerTone; message: string } | null;
-export type WorkspaceScreen = 'capture' | 'library' | 'detail' | 'settings';
+
+export type ParentInsightData = {
+  child: { name: string; childCount: number };
+  stats: {
+    sessionCount: number;
+    messageCount: number;
+    childMessageCount: number;
+    creationCount: number;
+    questionCount: number;
+    activeDays: number;
+    assetCount: number;
+    childCount: number;
+    topInterests: string[];
+  };
+  analysis: {
+    provider: 'openai' | 'anthropic' | 'heuristic';
+    insight: {
+      interests: string[];
+      strengths: string[];
+      questions: string[];
+      possibleConcerns: string[];
+      conversationStarters: string[];
+      summary: string;
+    };
+  };
+  recentSessions: Array<{
+    id: string;
+    childId: string;
+    title: string | null;
+    summary: string | null;
+    updatedAt: string;
+    messageCount: number;
+    creationCount: number;
+    latestCreationTitle: string | null;
+  }>;
+  recentMessages: Array<{
+    id: string;
+    contextId: string;
+    contextTitle: string | null;
+    childId: string;
+    role: string;
+    type: string;
+    text: string;
+    createdAt: string;
+  }>;
+  recentCreations: Array<{
+    id: string;
+    contextId: string;
+    childId: string;
+    title: string | null;
+    summary: string | null;
+    microStory: string | null;
+    parentQuestions: string[];
+    createdAt: string;
+  }>;
+};
+export type WorkspaceScreen = 'capture' | 'library' | 'detail' | 'parent' | 'likes' | 'settings';
 export type ComposerMode = 'continue' | 'adjust';
 export type AuthMode = 'register' | 'login';
 export type AudioIntent = 'continue' | 'adjust';
@@ -143,3 +214,4 @@ export type RecordingTarget = {
   aiUpstream?: unknown;
   photoMessageIds?: string[];
 };
+

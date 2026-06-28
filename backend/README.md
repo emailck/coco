@@ -162,6 +162,38 @@ curl -X POST http://127.0.0.1:3001/admin/invite-codes \
 - 停用的邀请码 `isDisabled=true` 后不能注册。
 - 移动端注册失败 `invite_code_invalid` 表示邀请码不存在或已停用；`invite_code_already_used` 表示已被绑定。
 
+
+## 公网发布安全默认值
+
+发布到公网时建议把 backend 放在 Caddy/Nginx 等反向代理后，只让反向代理暴露 80/443，backend 自身监听本机：
+
+```env
+NODE_ENV="production"
+HOST="127.0.0.1"
+TRUST_PROXY="true"
+ADMIN_API_KEY="至少 32 位的随机强密钥"
+ALLOWED_ORIGINS="https://你的域名"
+COCO_AUTH_COOKIE_SECURE=true
+```
+
+当前 backend 已内置以下保守默认值：
+
+- 生产环境若 `ADMIN_API_KEY` 缺失、仍是示例值或长度不足 32 位，会拒绝启动。
+- 所有 API 响应默认 `Cache-Control: no-store`，并带基础安全响应头。
+- 非 GET/HEAD/OPTIONS 请求会校验 `Origin`；跨域发布时需要在 `ALLOWED_ORIGINS` 中显式列出前端域名。
+- 内置基础 IP+路由限流，可用 `RATE_LIMIT_MAX`、`RATE_LIMIT_WINDOW_MS` 调整。
+- 上传有大小限制：`MAX_IMAGE_UPLOAD_BYTES`、`MAX_AUDIO_UPLOAD_BYTES`；响应不再返回服务器本地 `savedPath`。
+- 生产环境默认不允许客户端传入自定义 AI 上游地址，避免 SSRF/内网探测；确需开放时设置 `ALLOW_CUSTOM_AI_UPSTREAMS=true`，且仅接受 HTTPS 非本地地址。
+
+部署前检查：
+
+```bash
+npm run build:ts
+npm test
+```
+
+并确认 `.env`、SQLite 数据库、`uploads/`、日志、密钥文件没有进入 Git 或静态目录。
+
 ## 环境变量
 
 可参考：

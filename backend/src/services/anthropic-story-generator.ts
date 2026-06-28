@@ -2,6 +2,7 @@ import { logError, logInfo } from '../lib/logger';
 import type { StoryOutput } from './story-generator';
 import type { SessionStoryConfig } from './session-config';
 import { formatSessionContextTurns } from './session-context';
+import { CHILD_SAFE_PROMPT_REQUIREMENTS, CHILD_SAFE_SYSTEM_INSTRUCTION } from './story-safety';
 
 function getAnthropicConfig(config: SessionStoryConfig = {}) {
   const upstream = config.aiUpstream?.provider === 'anthropic' ? config.aiUpstream : undefined;
@@ -64,6 +65,7 @@ function buildStoryPrompt(idea: string, config: SessionStoryConfig = {}) {
 }
 
 要求：
+${CHILD_SAFE_PROMPT_REQUIREMENTS}
 - 所有中文字段必须使用简体中文，不要输出繁体字
 - JSON 字符串内容里不要出现英文双引号 "，需要引用时使用中文引号「」
 - 不要成人化
@@ -108,6 +110,7 @@ ${JSON.stringify(currentStory, null, 2)}
 ${instruction}
 
 要求：
+${CHILD_SAFE_PROMPT_REQUIREMENTS}
 - 所有中文字段必须使用简体中文，不要输出繁体字
 - JSON 字符串内容里不要出现英文双引号 "，需要引用时使用中文引号「」
 - 这是“调整当前结果”，不是“开启新故事”
@@ -142,7 +145,7 @@ async function callAnthropicJson(prompt: string, config: SessionStoryConfig, log
         model,
         max_tokens: Number(process.env.ANTHROPIC_MAX_TOKENS || 1800),
         temperature: 0.8,
-        system: 'You generate structured JSON for a children private universe creativity product. Always write Chinese text in Simplified Chinese, never Traditional Chinese. Output valid JSON only. Do not use literal ASCII double quotes inside JSON string values; use Chinese corner quotes instead.',
+        system: `${CHILD_SAFE_SYSTEM_INSTRUCTION} You generate structured JSON for a children private universe creativity product. Always write Chinese text in Simplified Chinese, never Traditional Chinese. Output valid JSON only. Do not use literal ASCII double quotes inside JSON string values; use Chinese corner quotes instead.`,
         messages: [{ role: 'user', content: prompt }],
       }),
       signal: controller.signal,

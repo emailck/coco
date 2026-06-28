@@ -3,6 +3,7 @@ import { logError, logInfo } from '../lib/logger';
 import type { SessionStoryConfig, StoryReferenceImage } from './session-config';
 import { formatSessionContextTurns } from './session-context';
 import type { StoryOutput } from './story-generator';
+import { CHILD_SAFE_PROMPT_REQUIREMENTS, CHILD_SAFE_SYSTEM_INSTRUCTION } from './story-safety';
 
 export type StoryStreamEvent =
   | { type: 'title'; text: string }
@@ -140,6 +141,7 @@ export async function streamStoryFromIdeaWithOpenAI(
 {"type":"done"}
 
 要求：
+${CHILD_SAFE_PROMPT_REQUIREMENTS}
 - 所有中文必须使用简体中文，不要输出繁体字
 - JSON 字符串内容里不要出现英文双引号 "，需要引用时使用中文引号「」
 - 每个 sentence 必须是完整一句话，适合直接拿去 TTS 播放
@@ -170,7 +172,7 @@ ${historyBlock ? `同一创作线历史上下文（按时间顺序）：\n${hist
       body: JSON.stringify({
         model,
         messages: [
-          { role: 'system', content: 'Output only NDJSON lines. Every sentence event must contain one complete Simplified Chinese sentence.' },
+          { role: 'system', content: `${CHILD_SAFE_SYSTEM_INSTRUCTION} Output only NDJSON lines. Every sentence event must contain one complete Simplified Chinese sentence.` },
           { role: 'user', content: buildOpenAIUserContent(prompt, config.referenceImages) },
         ],
         temperature: 0.8,
@@ -270,6 +272,7 @@ export async function streamStoryFromIdeaWithAnthropic(
 {"type":"done"}
 
 要求：
+${CHILD_SAFE_PROMPT_REQUIREMENTS}
 - 所有中文必须使用简体中文，不要输出繁体字
 - JSON 字符串内容里不要出现英文双引号 "，需要引用时使用中文引号「」
 - 每个 sentence 必须是完整一句话，适合直接拿去 TTS 播放
@@ -302,7 +305,7 @@ ${historyBlock ? `同一创作线历史上下文（按时间顺序）：\n${hist
         max_tokens: Number(process.env.ANTHROPIC_MAX_TOKENS || 1800),
         temperature: 0.8,
         stream: true,
-        system: 'Output only valid NDJSON lines. Every sentence event must contain one complete Simplified Chinese sentence. Do not use literal ASCII double quotes inside JSON string values; use Chinese corner quotes instead.',
+        system: `${CHILD_SAFE_SYSTEM_INSTRUCTION} Output only valid NDJSON lines. Every sentence event must contain one complete Simplified Chinese sentence. Do not use literal ASCII double quotes inside JSON string values; use Chinese corner quotes instead.`,
         messages: [{ role: 'user', content: prompt }],
       }),
       signal: controller.signal,

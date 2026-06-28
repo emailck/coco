@@ -529,6 +529,160 @@ Authorization: Bearer <token>
 
 ---
 
+## 10. 账号故事风格默认值
+
+### `GET /settings/story-preference`
+
+需要登录。读取当前账号保存的故事默认风格。
+
+#### 返回结构
+```json
+{
+  "storyPreference": {
+    "style": "科普",
+    "length": "short",
+    "systemPrompt": "多一点科学解释"
+  }
+}
+```
+
+### `PUT /settings/story-preference`
+
+需要登录。保存当前账号的新建故事默认风格。
+
+#### 请求结构
+```json
+{
+  "storyPreference": {
+    "style": "科普",
+    "length": "short",
+    "systemPrompt": "多一点科学解释"
+  }
+}
+```
+
+#### 当前行为
+- `style` 为空时表示使用默认风格；非空时会作为新建创作线的默认故事风格。
+- `length` 仅接受 `short`、`medium`、`long`。
+- `systemPrompt` 是可选补充偏好，用于新建创作线。
+- 新建创作线会读取账号默认值；创建请求显式传入 `style` 时，以请求传入值优先。
+- 已有创作线继续使用自己的 `configJson`，不被账号默认值反向覆盖。
+- 当前创作线内仍可用 `/style`、`/length`、`/prompt` 临时调整。
+
+---
+
+## 11. 家长端洞察
+
+### `GET /parent/insights`
+
+需要登录。汇总当前账号下最近创作线、孩子原话/转写、生成作品、家长追问建议和宇宙资产，返回家长端“了解孩子”页面所需数据。默认只返回统计、记录和最近一次已保存的 AI 分析，不主动重新调用 AI。
+
+#### 查询参数
+- `analyze=1` 或 `ai=1`：点击“AI 分析”时使用，调用 OpenAI/Anthropic 生成新的 `analysis` 并保存为一条 `ParentInsightReport`。
+- 不传参数：不重新调用 AI；若已有保存结果，返回最近一次 `analysis`，否则返回 `null`。
+
+#### 返回结构
+```json
+{
+  "child": { "name": "可可", "childCount": 1 },
+  "stats": {
+    "sessionCount": 12,
+    "messageCount": 38,
+    "childMessageCount": 18,
+    "creationCount": 14,
+    "questionCount": 5,
+    "activeDays": 6,
+    "assetCount": 9,
+    "childCount": 1,
+    "topInterests": ["龙", "机器人", "星球"]
+  },
+  "analysis": {
+    "provider": "openai",
+    "createdAt": "2026-06-28T04:30:00.000Z",
+    "insight": {
+      "interests": ["龙", "机器人"],
+      "strengths": ["愿意持续表达想象"],
+      "questions": ["为什么星球会发光？"],
+      "attentionSignals": ["出现过害怕或睡不着相关表达，适合确认这是故事设定还是现实担心。"],
+      "concernLevel": "watch",
+      "possibleConcerns": ["作为温和留意线索，不做诊断。"],
+      "conversationStarters": ["你最想继续发明哪一部分？"],
+      "summary": "分段展示给家长的总览。"
+    }
+  },
+  "recentSessions": [],
+  "recentMessages": [],
+  "recentCreations": []
+}
+```
+
+#### 当前行为
+- 默认不主动生成分析；只有传 `analyze=1` / `ai=1` 时，才优先使用账号 AI 上游设置或后端默认 OpenAI/Anthropic 配置生成并保存新分析。
+- 上游不可用时回退到本地启发式分析，`analysis.provider = "heuristic"`，同样会保存。
+- `attentionSignals` 和 `concernLevel` 用于提示家长关注反复恐惧、孤独/被拒绝、自伤表达、强烈伤害画面等不寻常信号；只作为观察和继续沟通线索，不做心理/医学诊断。
+- `possibleConcerns` 只作为家长温和留意和继续追问的线索，不做心理/医学诊断。
+- 目前按账号聚合；多孩子模型上线前，用最近创作线数量最多的 `childId` 作为主显示孩子名，同时返回 `childCount`。
+
+---
+
+
+## 12. 点心喜欢列表
+
+### `POST /generated-items/:id/like`
+
+需要登录。切换当前账号对某条 AI 生成故事段落的“点心/喜欢”状态。
+
+#### 请求结构
+```json
+{
+  "liked": true
+}
+```
+
+#### 返回结构
+```json
+{
+  "generatedItemId": "gen_xxx",
+  "liked": true
+}
+```
+
+#### 当前行为
+- 只能点心当前账号自己创作线下的 `generated_item`。
+- `liked` 为 `true` 或省略时加入点心列表；`liked: false` 时移除。
+- 重复点心同一条生成内容不会创建重复记录。
+
+### `GET /likes`
+
+需要登录。读取当前账号的点心列表，按点心时间倒序返回。
+
+#### 返回结构
+```json
+{
+  "likes": [
+    {
+      "id": "like_xxx",
+      "generatedItemId": "gen_xxx",
+      "contextId": "ctx_xxx",
+      "title": "月亮口袋里的小鲸鱼",
+      "summary": "...",
+      "microStory": "...",
+      "parentQuestions": [],
+      "createdAt": "2026-06-28T00:00:00.000Z",
+      "likedAt": "2026-06-28T00:10:00.000Z",
+      "contextTitle": "月亮口袋里的小鲸鱼",
+      "childId": "可可"
+    }
+  ]
+}
+```
+
+#### 当前行为
+- 点心是账号级状态，不是设备本地状态。
+- 移动端聊天卡片下方显示“♡ 点心 / ♥ 已点心”，侧边栏“我的点心”读取这个列表。
+
+---
+
 ## 当前接口层状态总结
 
 ### 已完成
@@ -544,6 +698,9 @@ Authorization: Bearer <token>
 - add to universe
 - universe 列表
 - upload audio
+- story preference settings
+- parent insights
+- generated item likes / likes list
 
 ### 下一步可扩展
 - 语音转写接口

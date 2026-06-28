@@ -4,6 +4,7 @@ import { generateStoryFromIdeaDetailed } from '../../services/story-generator';
 import { normalizeSessionStoryConfig, mergeSessionStoryConfig, withRuntimeAiUpstream } from '../../services/session-config';
 import { tryParseSlashCommand } from '../../services/slash-commands';
 import { toRuntimeAiUpstream } from '../../services/ai-upstream-settings';
+import { normalizeStoredStoryPreference } from '../../services/story-preference-settings';
 import { buildSessionContextTurns } from '../../services/session-context';
 
 function pickStyle(value: unknown) {
@@ -55,13 +56,18 @@ const contextsRoute: FastifyPluginAsync = async (fastify) => {
       const childId = body?.childId?.trim() || 'default-child';
       const text = body?.text?.trim();
       const style = pickStyle(body?.style);
+      const userSettings = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { aiUpstreamJson: true, storyPreferenceJson: true },
+      });
+      const storyPreference = normalizeStoredStoryPreference(userSettings?.storyPreferenceJson);
       const photoMessageIds = pickPhotoMessageIds(body?.photoMessageIds);
 
       if (!text) {
         return reply.status(400).send({ error: 'text is required' });
       }
 
-      const initialConfig = mergeSessionStoryConfig(normalizeSessionStoryConfig(null), { style });
+      const initialConfig = mergeSessionStoryConfig(normalizeSessionStoryConfig(null), { ...storyPreference, style: style || storyPreference.style });
       const runtimeConfig = withRuntimeAiUpstream(initialConfig, body?.aiUpstream);
       const command = tryParseSlashCommand(text, initialConfig);
       if (command) {
@@ -94,10 +100,6 @@ const contextsRoute: FastifyPluginAsync = async (fastify) => {
         };
       }
 
-      const userSettings = await prisma.user.findUnique({
-        where: { id: userId },
-        select: { aiUpstreamJson: true },
-      });
       const referenceMessages = photoMessageIds.length
         ? await prisma.message.findMany({
             where: {
@@ -192,6 +194,12 @@ const contextsRoute: FastifyPluginAsync = async (fastify) => {
           },
           generatedItems: {
             orderBy: { createdAt: 'asc' },
+            include: {
+              likes: {
+                where: { userId },
+                select: { id: true },
+              },
+            },
           },
         },
       });
@@ -212,7 +220,10 @@ const contextsRoute: FastifyPluginAsync = async (fastify) => {
           updatedAt: session.updatedAt,
         },
         messages: session.messages,
-        generatedItems: session.generatedItems,
+        generatedItems: session.generatedItems.map((item) => {
+          const { likes, ...generatedItem } = item;
+          return { ...generatedItem, likedByMe: likes.length > 0 };
+        }),
       };
     } catch (error) {
       fastify.log.error(error, 'GET /contexts/:id failed');
