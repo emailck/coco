@@ -24,7 +24,6 @@ const PRODUCTION = process.env.NODE_ENV === 'production';
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const DEFAULT_RATE_LIMIT_MAX = 120;
 const DEFAULT_RATE_LIMIT_WINDOW_MS = 60_000;
-const rateLimitBuckets = new Map<string, { count: number; resetAt: number }>();
 
 function requireStrongProductionSecret(name: string) {
   const value = process.env[name]?.trim();
@@ -34,14 +33,9 @@ function requireStrongProductionSecret(name: string) {
   }
 }
 
-function getRequestIp(request: import('fastify').FastifyRequest) {
-  const forwardedFor = request.headers['x-forwarded-for'];
-  const firstForwarded = Array.isArray(forwardedFor) ? forwardedFor[0] : forwardedFor;
-  return firstForwarded?.split(',')[0]?.trim() || request.ip || 'unknown';
-}
-
 const app: FastifyPluginAsync<AppOptions> = async (fastify): Promise<void> => {
   requireStrongProductionSecret('ADMIN_API_KEY');
+  const rateLimitBuckets = new Map<string, { count: number; resetAt: number }>();
 
   fastify.addHook('onRequest', async (request, reply) => {
     reply.header('x-content-type-options', 'nosniff');
@@ -53,7 +47,7 @@ const app: FastifyPluginAsync<AppOptions> = async (fastify): Promise<void> => {
     const max = Number(process.env.RATE_LIMIT_MAX || DEFAULT_RATE_LIMIT_MAX);
     const windowMs = Number(process.env.RATE_LIMIT_WINDOW_MS || DEFAULT_RATE_LIMIT_WINDOW_MS);
     const now = Date.now();
-    const key = `${getRequestIp(request)}:${request.method}:${request.routeOptions.url || request.url.split('?')[0]}`;
+    const key = `${request.ip}:${request.method}:${request.routeOptions.url || request.url.split('?')[0]}`;
     const bucket = rateLimitBuckets.get(key);
 
     if (!bucket || bucket.resetAt <= now) {

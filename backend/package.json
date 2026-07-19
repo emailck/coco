@@ -19,7 +19,8 @@
     "health": "scripts\\check_backend_health.cmd",
     "show:local-ip": "node scripts/show_local_ip.js",
     "sync:mobile-env": "node scripts/sync_mobile_backend_env.js",
-    "create:invite-codes": "node scripts/create_invite_codes.js"
+    "create:invite-codes": "node scripts/create_invite_codes.js",
+    "cleanup:uploads": "npm run build:ts && node dist/cleanup-uploads.js"
   },
   "keywords": [],
   "author": "",

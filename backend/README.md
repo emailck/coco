@@ -48,6 +48,18 @@ npm run stop:stable
 npm run health
 ```
 
+`GET /health` 是不访问外部依赖的 liveness。容器编排和发布验收应使用 `GET /ready`；它会检查数据库、上传目录可写性和至少一个远程转写 API 配置，失败时只返回 `503 {"ok":false}`。
+
+### 清理孤儿上传
+
+```bash
+npm run cleanup:uploads
+```
+
+该命令先以覆盖模式加载项目 `.env`，再连接数据库和扫描上传目录，避免旧的进程环境指向错误数据。它只删除 `UPLOADS_DIR` 内未被 `Message.mediaUrl` 引用、且超过 `UPLOAD_ORPHAN_GRACE_MS` 的普通文件。服务运行时也会按 `UPLOAD_CLEANUP_INTERVAL_MS` 自动执行；设为 `0` 可关闭定时清理。被数据库引用的历史媒体不会删除。
+
+新上传先写入 `UPLOADS_DIR/.pending`，消息入库后再原子移动到上传根目录。清理任务会恢复已被数据库引用的 pending 文件；未引用 pending 文件使用独立的 `UPLOAD_PENDING_GRACE_MS`，默认 1 小时且不得低于 5 分钟，避免普通孤儿宽限期设为 `0` 时删除正在处理的请求文件。
+
 ### 测试
 
 ```bash
@@ -182,7 +194,10 @@ COCO_AUTH_COOKIE_SECURE=true
 - 所有 API 响应默认 `Cache-Control: no-store`，并带基础安全响应头。
 - 非 GET/HEAD/OPTIONS 请求会校验 `Origin`；跨域发布时需要在 `ALLOWED_ORIGINS` 中显式列出前端域名。
 - 内置基础 IP+路由限流，可用 `RATE_LIMIT_MAX`、`RATE_LIMIT_WINDOW_MS` 调整。
-- 上传有大小限制：`MAX_IMAGE_UPLOAD_BYTES`、`MAX_AUDIO_UPLOAD_BYTES`；响应不再返回服务器本地 `savedPath`。
+- 限流只使用 Fastify 的 `request.ip`；只有反向代理确实可信且应用端口不直接暴露公网时才设置 `TRUST_PROXY=true`。
+- `MAX_IMAGE_UPLOAD_BYTES`、`MAX_AUDIO_UPLOAD_BYTES` 表示 Base64 解码后的文件大小；`BODY_LIMIT_BYTES` 默认按最大文件的 Base64 长度加 64 KiB JSON 余量计算，显式值过小会拒绝启动。
+- 上传先进入 `.pending`，消息入库后原子提交；入库前失败会立即回滚，已引用但未完成移动的文件由清理任务恢复；响应不返回服务器本地 `savedPath`。
+- `/health` 用于存活检查，`/ready` 用于数据库、上传存储和转写配置就绪检查；Docker healthcheck 使用 `/ready`。
 - 生产环境默认不允许客户端传入自定义 AI 上游地址，避免 SSRF/内网探测；确需开放时设置 `ALLOW_CUSTOM_AI_UPSTREAMS=true`，且仅接受 HTTPS 非本地地址。
 
 部署前检查：
@@ -217,6 +232,8 @@ HOST="0.0.0.0"
 PORT="3001"
 ```
 
+生产环境还必须配置至少一组 OpenAI-compatible 或 Azure 转写凭据，否则 `/ready` 返回 503，容器不会进入 ready 状态。
+
 必须挂载 `/data`，否则 SQLite 数据库、上传音频和照片会随容器删除而丢失。当前 SQLite 方案只适合单实例部署；需要多副本或自动扩缩容时，必须先迁移到 PostgreSQL，并把上传文件迁移到对象存储。
 
 反向代理只暴露 HTTPS 域名，容器端口应像示例一样仅映射到宿主机 `127.0.0.1`。容器平台无法使用宿主机回环映射时，由平台私网暴露 `3001`，不要直接开放公网明文端口。
@@ -239,6 +256,9 @@ backend/.env.example
 - `ADMIN_API_KEY`
 - `HOST`
 - `PORT`
+- `MAX_IMAGE_UPLOAD_BYTES` / `MAX_AUDIO_UPLOAD_BYTES` / `BODY_LIMIT_BYTES`
+- `UPLOADS_DIR` / `UPLOAD_ORPHAN_GRACE_MS` / `UPLOAD_PENDING_GRACE_MS` / `UPLOAD_CLEANUP_INTERVAL_MS`
+- `TRUST_PROXY` / `RATE_LIMIT_MAX` / `RATE_LIMIT_WINDOW_MS`
 - `TRANSCRIPTION_MODE`
 - `OPENAI_TRANSCRIPTION_*`
 - `AZURE_SPEECH_*`

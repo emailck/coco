@@ -11,6 +11,16 @@ type ProviderAttempt = {
   transcribe: (savedPath: string) => Promise<string | null>;
 };
 
+export function hasConfiguredTranscriptionApi() {
+  const isConfigured = (value: string | undefined) => Boolean(value?.trim() && value.trim() !== 'replace-me');
+  const hasOpenAI = isConfigured(process.env.OPENAI_TRANSCRIPTION_API_KEY) || isConfigured(process.env.OPENAI_API_KEY);
+  const hasAzure = Boolean(
+    (isConfigured(process.env.AZURE_SPEECH_KEY) || isConfigured(process.env.AZURE_SPEECH_SUBSCRIPTION_KEY)) &&
+    process.env.AZURE_SPEECH_REGION?.trim(),
+  );
+  return hasOpenAI || hasAzure;
+}
+
 export type TranscriptionResult = {
   transcript: string | null;
   provider: TranscriptionProvider | null;

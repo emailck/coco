@@ -1,5 +1,3 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { FastifyPluginAsync } from 'fastify';
 import { prisma } from '../../lib/db';
@@ -10,6 +8,8 @@ import { streamStoryFromIdeaWithProvider, type StoryStreamEvent } from '../../se
 import { transcribeAudio } from '../../services/transcription';
 import { synthesizeSpeech } from '../../services/mimo-tts';
 import { toRuntimeAiUpstream } from '../../services/ai-upstream-settings';
+import { commitUploadFile, removeUncommittedUpload, saveUploadFile } from '../../services/upload-storage';
+import { loadUploadLimitsConfig } from '../../config/upload-limits';
 
 function pickStyle(value: unknown) {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;
@@ -19,45 +19,32 @@ function writeStreamEvent(reply: { raw: NodeJS.WritableStream }, event: unknown)
   reply.raw.write(`${JSON.stringify(event)}\n`);
 }
 
-function safeUploadName(filename: string, fallbackPrefix: string) {
-  const ext = path.extname(filename).toLowerCase();
-  const safeExt = ['.jpg', '.jpeg', '.png', '.webp', '.m4a', '.aac', '.wav', '.mp3', '.txt'].includes(ext) ? ext : '.bin';
-  const stem = path.basename(filename, ext).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80) || fallbackPrefix;
-  return `${stem}-${randomUUID()}${safeExt}`;
-}
+const { maxImageUploadBytes: MAX_IMAGE_UPLOAD_BYTES, maxAudioUploadBytes: MAX_AUDIO_UPLOAD_BYTES } = loadUploadLimitsConfig();
 
-
-const MAX_IMAGE_UPLOAD_BYTES = Number(process.env.MAX_IMAGE_UPLOAD_BYTES || 5 * 1024 * 1024);
-const MAX_AUDIO_UPLOAD_BYTES = Number(process.env.MAX_AUDIO_UPLOAD_BYTES || 12 * 1024 * 1024);
-
-function decodeBase64Upload(contentBase64: string, maxBytes: number) {
-  const normalized = contentBase64.trim();
-  if (!/^[A-Za-z0-9+/=\r\n]+$/.test(normalized)) {
-    return null;
+function rollbackPendingUpload(fastify: { log: { error: (value: unknown, message?: string) => void } }, savedPath: string | null) {
+  if (!savedPath) return;
+  try {
+    removeUncommittedUpload(savedPath);
+  } catch (error) {
+    fastify.log.error({ err: error, savedPath }, 'failed to roll back uncommitted upload');
   }
+}
 
-  const buffer = Buffer.from(normalized, 'base64');
-  if (buffer.length === 0 || buffer.length > maxBytes || buffer.toString('base64').replace(/=+$/, '') !== normalized.replace(/[\r\n]/g, '').replace(/=+$/, '')) {
-    return null;
+async function commitMessageUpload(
+  fastify: { log: { error: (value: unknown, message?: string) => void } },
+  messageId: string,
+  upload: { savedPath: string; finalPath: string },
+) {
+  try {
+    commitUploadFile(upload);
+  } catch (error) {
+    try {
+      await prisma.message.delete({ where: { id: messageId } });
+    } catch (deleteError) {
+      fastify.log.error({ err: deleteError, messageId }, 'failed to roll back message after upload commit failure');
+    }
+    throw error;
   }
-
-  return buffer;
-}
-
-function getUploadsDir() {
-  return path.resolve(process.env.UPLOADS_DIR?.trim() || path.join(process.cwd(), 'uploads'));
-}
-
-function saveUploadFile(filename: string, fallbackPrefix: string, contentBase64: string, maxBytes: number) {
-  const buffer = decodeBase64Upload(contentBase64, maxBytes);
-  if (!buffer) return null;
-
-  const uploadsDir = getUploadsDir();
-  fs.mkdirSync(uploadsDir, { recursive: true });
-  const safeName = safeUploadName(filename, fallbackPrefix);
-  const savedPath = path.join(uploadsDir, safeName);
-  fs.writeFileSync(savedPath, buffer, { flag: 'wx' });
-  return { safeName, savedPath };
 }
 
 function pickPhotoMessageIds(value: unknown) {
@@ -68,6 +55,7 @@ function pickPhotoMessageIds(value: unknown) {
 
 const mediaRoute: FastifyPluginAsync = async (fastify) => {
   fastify.post('/media/upload-image', { preHandler: fastify.requireAuth }, async (request, reply) => {
+    let pendingUploadPath: string | null = null;
     try {
       const userId = request.authUser?.id;
       if (!userId) {
@@ -98,7 +86,8 @@ const mediaRoute: FastifyPluginAsync = async (fastify) => {
       if (!saved) {
         return reply.status(400).send({ error: 'invalid_image_upload' });
       }
-      const { safeName, savedPath } = saved;
+      const { safeName, savedPath, finalPath } = saved;
+      pendingUploadPath = savedPath;
 
       let contextId = body?.contextId?.trim();
       if (!contextId) {
@@ -130,9 +119,11 @@ const mediaRoute: FastifyPluginAsync = async (fastify) => {
           type: 'image',
           rawText: mimeType,
           transcript: '添加了一张照片',
-          mediaUrl: savedPath,
+          mediaUrl: finalPath,
         },
       });
+      await commitMessageUpload(fastify, message.id, saved);
+      pendingUploadPath = null;
 
       await prisma.creativeSession.update({
         where: { id: contextId },
@@ -152,10 +143,13 @@ const mediaRoute: FastifyPluginAsync = async (fastify) => {
     } catch (error) {
       fastify.log.error(error, 'POST /media/upload-image failed');
       return reply.status(500).send({ error: 'upload_image_failed' });
+    } finally {
+      rollbackPendingUpload(fastify, pendingUploadPath);
     }
   });
 
   fastify.post('/media/upload-audio', { preHandler: fastify.requireAuth }, async (request, reply) => {
+    let pendingUploadPath: string | null = null;
     try {
       const userId = request.authUser?.id;
       if (!userId) {
@@ -189,7 +183,8 @@ const mediaRoute: FastifyPluginAsync = async (fastify) => {
       if (!saved) {
         return reply.status(400).send({ error: 'invalid_audio_upload' });
       }
-      const { safeName, savedPath } = saved;
+      const { safeName, savedPath, finalPath } = saved;
+      pendingUploadPath = savedPath;
 
       let contextId = body?.contextId?.trim();
       if (!contextId) {
@@ -250,10 +245,12 @@ const mediaRoute: FastifyPluginAsync = async (fastify) => {
           contextId,
           role,
           type: 'audio',
-          mediaUrl: savedPath,
+          mediaUrl: finalPath,
           transcript,
         },
       });
+      await commitMessageUpload(fastify, message.id, saved);
+      pendingUploadPath = null;
 
       let generated = null;
       let storyProvider: 'openai' | 'anthropic' | 'fallback' | null = null;
@@ -337,6 +334,8 @@ const mediaRoute: FastifyPluginAsync = async (fastify) => {
     } catch (error) {
       fastify.log.error(error, 'POST /media/upload-audio failed');
       return reply.status(500).send({ error: 'upload_audio_failed' });
+    } finally {
+      rollbackPendingUpload(fastify, pendingUploadPath);
     }
   });
 
@@ -378,13 +377,15 @@ const mediaRoute: FastifyPluginAsync = async (fastify) => {
       connection: 'keep-alive',
     });
 
+    let pendingUploadPath: string | null = null;
     try {
       const saved = saveUploadFile(filename, 'audio', contentBase64, MAX_AUDIO_UPLOAD_BYTES);
       if (!saved) {
         writeStreamEvent(reply, { event: 'error', error: 'invalid_audio_upload' });
         return;
       }
-      const { savedPath } = saved;
+      const { savedPath, finalPath } = saved;
+      pendingUploadPath = savedPath;
 
       let contextId = body?.contextId?.trim();
       if (!contextId) {
@@ -446,10 +447,12 @@ const mediaRoute: FastifyPluginAsync = async (fastify) => {
           contextId,
           role,
           type: 'audio',
-          mediaUrl: savedPath,
+          mediaUrl: finalPath,
           transcript,
         },
       });
+      await commitMessageUpload(fastify, message.id, saved);
+      pendingUploadPath = null;
 
       writeStreamEvent(reply, {
         event: 'transcript',
@@ -553,6 +556,7 @@ const mediaRoute: FastifyPluginAsync = async (fastify) => {
       fastify.log.error(error, 'POST /media/upload-audio/stream failed');
       writeStreamEvent(reply, { event: 'error', error: 'upload_audio_stream_failed' });
     } finally {
+      rollbackPendingUpload(fastify, pendingUploadPath);
       reply.raw.end();
     }
 

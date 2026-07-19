@@ -23,6 +23,11 @@
 - OpenAI-compatible transcription and Azure Fast Transcription REST are the supported providers; keep `backend/README.md` current when changing endpoints, models, timeouts, provider order, or fallback behavior.
 - Public deployment defaults must keep backend bound to `127.0.0.1` behind a reverse proxy, use a strong non-default `ADMIN_API_KEY`, keep API responses `no-store`, and avoid returning local upload paths to clients.
 - Container deployments must mount persistent storage for both the SQLite database and `uploads/`; the provided Docker image uses `/data` for both.
+- Upload size variables describe decoded file bytes; the HTTP body limit must cover Base64 expansion plus JSON overhead and reject contradictory startup configuration.
+- Rate limiting must use Fastify `request.ip`; never trust forwarded IP headers outside Fastify `trustProxy` handling.
+- Keep `/health` dependency-free for liveness and `/ready` dependent on database, writable upload storage, and transcription API configuration.
+- New files stay in `UPLOADS_DIR/.pending` until their `Message.mediaUrl` row is created, then move atomically to the upload root. Roll back uncommitted files; cleanup must recover referenced pending files and only age-delete unreferenced files inside `UPLOADS_DIR`.
+- Maintenance commands that depend on backend configuration must load `.env` with override semantics before importing Prisma or other environment-bound modules.
 - In production, account/request-level custom AI upstream URLs are disabled unless `ALLOW_CUSTOM_AI_UPSTREAMS=true`; if enabled, only HTTPS non-local upstream URLs are accepted.
 
 ## Work Guidance
@@ -32,6 +37,7 @@
 
 ## Verification
 - `npm run build:ts`
+- `npm test`
 - `npm run dev:stable`
 - `npm run health`
 
