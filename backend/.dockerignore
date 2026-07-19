@@ -1,0 +1,12 @@
+node_modules
+dist
+.test-dist
+coverage
+.debug
+uploads
+dev.db
+prisma/dev.db
+.env
+.env.*
+*.log
+test

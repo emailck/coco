@@ -50,7 +50,7 @@ export default async function AiUpstreamSettingsPage({ searchParams }: { searchP
         <section className="mt-5 rounded-[32px] bg-white p-6 shadow-[0_8px_30px_rgba(0,0,0,0.04)]">
           <div className="text-sm text-[#8f8f8f]">AI 上游</div>
           <h1 className="mt-2 text-3xl font-semibold tracking-[-0.04em] text-[#111111]">{providerLabel(aiUpstream.provider)}</h1>
-          <p className="mt-3 text-sm leading-7 text-[#666666]">这里配置当前账号使用的故事生成和家长 AI 分析上游。留空的 URL、Key、模型会回退到后端默认配置。</p>
+          <p className="mt-3 text-sm leading-7 text-[#666666]">选择系统默认时，会清空当前账号的覆盖配置，直接使用后端默认模型。</p>
         </section>
 
         {params?.saved === '1' ? (
@@ -80,9 +80,9 @@ export default async function AiUpstreamSettingsPage({ searchParams }: { searchP
             </div>
           </div>
 
-          <Field label="Base URL" name="baseUrl" defaultValue={aiUpstream.baseUrl} placeholder="https://api.example.com/v1" />
-          <Field label="API Key" name="apiKey" type="password" defaultValue={aiUpstream.apiKey} placeholder="留空则使用后端默认 Key" />
-          <Field label="模型" name="model" defaultValue={aiUpstream.model} placeholder="例如 gpt-5.4 / claude-sonnet-4-6" />
+          <Field label="Base URL" name="baseUrl" defaultValue={aiUpstream.baseUrl} placeholder="选默认时忽略" />
+          <Field label="API Key" name="apiKey" type="password" defaultValue={aiUpstream.apiKey} placeholder="选默认时忽略" />
+          <Field label="模型" name="model" defaultValue={aiUpstream.model} placeholder="选默认时忽略" />
 
           <button type="submit" className="w-full rounded-full bg-[#dff2ff] px-5 py-4 text-sm font-semibold text-[#111111] transition hover:bg-[#cfeaff]">
             保存 AI 上游

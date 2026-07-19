@@ -1,5 +1,11 @@
-import { spawn } from 'node:child_process';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { logError, logInfo } from '../lib/logger';
+
+type AzureFastTranscriptionResponse = {
+  combinedPhrases?: Array<{ text?: string }>;
+  phrases?: Array<{ text?: string }>;
+};
 
 function getAzureTranscriptionTimeoutMs() {
   const parsedTimeout = Number(process.env.AZURE_TRANSCRIPTION_TIMEOUT_MS || '150000');
@@ -11,73 +17,66 @@ function hasAzureSpeechConfig() {
   return Boolean(key && process.env.AZURE_SPEECH_REGION);
 }
 
+function getAzureTranscriptionUrl() {
+  const region = process.env.AZURE_SPEECH_REGION?.trim();
+  const baseUrl = (process.env.AZURE_SPEECH_ENDPOINT?.trim() || `https://${region}.api.cognitive.microsoft.com`).replace(/\/+$/, '');
+  const apiVersion = process.env.AZURE_SPEECH_API_VERSION?.trim() || '2024-11-15';
+
+  if (baseUrl.includes('/speechtotext/transcriptions:transcribe')) {
+    const url = new URL(baseUrl);
+    if (!url.searchParams.has('api-version')) url.searchParams.set('api-version', apiVersion);
+    return url.toString();
+  }
+
+  return `${baseUrl}/speechtotext/transcriptions:transcribe?api-version=${encodeURIComponent(apiVersion)}`;
+}
+
 export async function transcribeAudioWithAzure(savedPath: string): Promise<string | null> {
   if (!hasAzureSpeechConfig()) {
     logInfo('azure-transcription', 'missing env, skip azure speech');
     return null;
   }
 
-  const pythonCmd = process.env.AZURE_SPEECH_PYTHON || process.env.LOCAL_WHISPER_PYTHON || 'python';
-  const scriptPath = process.env.AZURE_TRANSCRIBE_SCRIPT || 'scripts/azure_transcribe.py';
+  const key = process.env.AZURE_SPEECH_KEY || process.env.AZURE_SPEECH_SUBSCRIPTION_KEY;
+  const language = process.env.AZURE_SPEECH_LANGUAGE?.trim() || 'zh-CN';
   const timeoutMs = getAzureTranscriptionTimeoutMs();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
-  return new Promise((resolve) => {
-    const child = spawn(pythonCmd, [scriptPath, savedPath], {
-      cwd: process.cwd(),
-      env: {
-        ...process.env,
-        PYTHONIOENCODING: process.env.PYTHONIOENCODING || 'utf-8',
+  try {
+    const fileBuffer = await fs.readFile(savedPath);
+    const fileName = path.basename(savedPath) || 'audio.bin';
+    const form = new FormData();
+    form.append('audio', new Blob([fileBuffer]), fileName);
+    form.append('definition', JSON.stringify({ locales: [language] }));
+
+    logInfo('azure-transcription', 'calling fast transcription api', { fileName, language });
+    const res = await fetch(getAzureTranscriptionUrl(), {
+      method: 'POST',
+      headers: {
+        'Ocp-Apim-Subscription-Key': key as string,
       },
-      stdio: ['ignore', 'pipe', 'pipe'],
+      body: form,
+      signal: controller.signal,
     });
 
-    let stdout = '';
-    let stderr = '';
-    let settled = false;
+    logInfo('azure-transcription', 'upstream responded', { status: res.status });
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      logError('azure-transcription', 'upstream not ok', { status: res.status, body: body.slice(0, 300) });
+      return null;
+    }
 
-    const finish = (value: string | null) => {
-      if (settled) {
-        return;
-      }
+    const data = (await res.json()) as AzureFastTranscriptionResponse;
+    const combined = data.combinedPhrases?.map((item) => item.text?.trim()).filter(Boolean).join(' ').trim();
+    if (combined) return combined;
 
-      settled = true;
-      clearTimeout(timeout);
-      resolve(value);
-    };
-
-    const timeout = setTimeout(() => {
-      logError('azure-transcription', 'azure transcription timed out', { timeoutMs, scriptPath });
-      child.kill();
-      finish(null);
-    }, timeoutMs);
-
-    child.stdout.on('data', (chunk) => {
-      stdout += chunk.toString();
-    });
-
-    child.stderr.on('data', (chunk) => {
-      stderr += chunk.toString();
-    });
-
-    child.on('close', (code) => {
-      if (code === 0) {
-        const text = stdout.trim();
-        if (text) {
-          logInfo('azure-transcription', 'azure transcription ok');
-          finish(text);
-          return;
-        }
-      }
-
-      if (stderr.trim()) {
-        logError('azure-transcription', 'azure transcription failed', stderr.trim());
-      }
-      finish(null);
-    });
-
-    child.on('error', (error) => {
-      logError('azure-transcription', 'spawn failed', error);
-      finish(null);
-    });
-  });
+    const phrases = data.phrases?.map((item) => item.text?.trim()).filter(Boolean).join(' ').trim();
+    return phrases || null;
+  } catch (error) {
+    logError('azure-transcription', 'upstream exception', error);
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
 }

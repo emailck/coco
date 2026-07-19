@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import Fastify from 'fastify';
 import app from '../../src/app';
 import { createAuthenticatedUser } from '../auth-helper';
-import { withMockLocalTranscription } from '../transcription-helper';
+import { withMockOpenAITranscription } from '../transcription-helper';
 
-test('audio upload route generates story when local transcription returns text', async () => {
-  await withMockLocalTranscription('操场下面住着一只会呼吸的龙。', async () => {
+test('audio upload route generates story when transcription API returns text', async () => {
+  await withMockOpenAITranscription('操场下面住着一只会呼吸的龙。', async () => {
     const fastify = Fastify();
     await fastify.register(app);
     const auth = await createAuthenticatedUser(fastify);
@@ -30,8 +30,8 @@ test('audio upload route generates story when local transcription returns text',
     assert.ok(body.messageId);
     assert.equal(body.transcript, '操场下面住着一只会呼吸的龙。');
     assert.equal(body.transcriptionStatus, 'success');
-    assert.equal(body.transcriptionProvider, 'local');
-    assert.equal(body.transcriptionMode, 'local-first');
+    assert.equal(body.transcriptionProvider, 'openai');
+    assert.equal(body.transcriptionMode, 'openai-first');
     assert.ok(body.generatedId);
     assert.equal(body.storyStatus, 'generated');
     assert.equal(body.storyProvider, 'fallback');

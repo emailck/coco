@@ -142,4 +142,6 @@ The current installable release build completed successfully but took about 11m3
 
 For usable Chinese transcription, keep mobile recording on `RecordingPresets.HIGH_QUALITY`. On Android, `LOW_QUALITY` uses 3gp/amr_nb and produced very small files around 9-16 KB in local tests, which hurt Whisper accuracy.
 
-Backend local transcription currently uses `LOCAL_WHISPER_MODEL="small"` with a warmed `local_transcribe_worker.py` process. The first backend startup pays the model load cost; later recordings reuse the worker instead of loading Whisper for every request.
+Backend transcription is API-only. Production builds should point `EXPO_PUBLIC_COCO_BACKEND_URL` at the public HTTPS backend domain; no Whisper model, Python process, or ffmpeg runtime is required on the backend host.
+
+For local LAN builds, set `EXPO_PUBLIC_COCO_ALLOW_CLEARTEXT=true`. Production builds must use HTTPS and set it to `false`; `app.config.ts` then keeps Android cleartext traffic disabled.

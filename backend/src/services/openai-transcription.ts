@@ -1,30 +1,35 @@
 import { logError, logInfo } from '../lib/logger';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 
 type OpenAITranscriptionResponse = {
   text?: string;
 };
 
 export async function transcribeAudioWithOpenAI(savedPath: string): Promise<string | null> {
-  const baseUrl = process.env.OPENAI_TRANSCRIPTION_BASE_URL || process.env.OPENAI_BASE_URL;
-  const apiKey = process.env.OPENAI_API_KEY;
+  const baseUrl = (process.env.OPENAI_TRANSCRIPTION_BASE_URL || process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
+  const apiKey = process.env.OPENAI_TRANSCRIPTION_API_KEY || process.env.OPENAI_API_KEY;
   const model = process.env.OPENAI_TRANSCRIPTION_MODEL || 'whisper-1';
 
-  if (!baseUrl || !apiKey) {
+  if (!apiKey) {
     logInfo('openai-transcription', 'missing env, skip upstream');
     return null;
   }
 
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), Number(process.env.OPENAI_TRANSCRIPTION_TIMEOUT_MS || 60000));
+
   try {
-    const fileBuffer = await import('node:fs/promises').then((fs) => fs.readFile(savedPath));
-    const fileName = savedPath.split(/[/\\]/).pop() || 'audio.bin';
+    const fileBuffer = await fs.readFile(savedPath);
+    const fileName = path.basename(savedPath) || 'audio.bin';
 
     const form = new FormData();
     form.append('model', model);
     form.append('file', new Blob([fileBuffer]), fileName);
+    const language = process.env.OPENAI_TRANSCRIPTION_LANGUAGE?.trim();
+    if (language) form.append('language', language);
 
     logInfo('openai-transcription', 'calling upstream transcription', { model, fileName });
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), Number(process.env.OPENAI_TRANSCRIPTION_TIMEOUT_MS || 60000));
 
     const res = await fetch(`${baseUrl}/audio/transcriptions`, {
       method: 'POST',
@@ -35,7 +40,6 @@ export async function transcribeAudioWithOpenAI(savedPath: string): Promise<stri
       signal: controller.signal,
     });
 
-    clearTimeout(timeout);
     logInfo('openai-transcription', 'upstream responded', { status: res.status });
 
     if (!res.ok) {
@@ -53,5 +57,7 @@ export async function transcribeAudioWithOpenAI(savedPath: string): Promise<stri
   } catch (error) {
     logError('openai-transcription', 'upstream exception', error);
     return null;
+  } finally {
+    clearTimeout(timeout);
   }
 }

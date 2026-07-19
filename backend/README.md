@@ -194,6 +194,39 @@ npm test
 
 并确认 `.env`、SQLite 数据库、`uploads/`、日志、密钥文件没有进入 Git 或静态目录。
 
+### Docker 部署
+
+仓库提供 `backend/Dockerfile`。镜像启动时会先执行 `prisma migrate deploy`，再启动 Fastify：
+
+```bash
+docker build -t coco-backend ./backend
+docker run -d --name coco-backend \
+  --restart unless-stopped \
+  -p 127.0.0.1:3001:3001 \
+  --env-file /opt/coco/backend.env \
+  -v coco-data:/data \
+  coco-backend
+```
+
+容器默认使用：
+
+```env
+DATABASE_URL="file:/data/coco.db"
+UPLOADS_DIR="/data/uploads"
+HOST="0.0.0.0"
+PORT="3001"
+```
+
+必须挂载 `/data`，否则 SQLite 数据库、上传音频和照片会随容器删除而丢失。当前 SQLite 方案只适合单实例部署；需要多副本或自动扩缩容时，必须先迁移到 PostgreSQL，并把上传文件迁移到对象存储。
+
+反向代理只暴露 HTTPS 域名，容器端口应像示例一样仅映射到宿主机 `127.0.0.1`。容器平台无法使用宿主机回环映射时，由平台私网暴露 `3001`，不要直接开放公网明文端口。
+
+### 客户端生产地址
+
+- Next.js 服务端设置 `COCO_BACKEND_URL` 为后端内网 URL 或 HTTPS URL。
+- Expo/Android 在构建时设置 `EXPO_PUBLIC_COCO_BACKEND_URL=https://api.example.com`；该值会写入客户端包，不能包含密钥。
+- 生产移动端必须使用 HTTPS，并设置 `EXPO_PUBLIC_COCO_ALLOW_CLEARTEXT=false`；本地 LAN 调试才设置为 `true`。
+
 ## 环境变量
 
 可参考：
@@ -207,7 +240,7 @@ backend/.env.example
 - `HOST`
 - `PORT`
 - `TRANSCRIPTION_MODE`
-- `LOCAL_WHISPER_*`
+- `OPENAI_TRANSCRIPTION_*`
 - `AZURE_SPEECH_*`
 - `STORY_AI_PROVIDER`
 - `OPENAI_*`
@@ -318,48 +351,37 @@ POST /media/upload-audio/stream
 - 本机转写联调
 - 真机局域网联调
 
-### 语音识别质量
+### 语音转写 API
 
-本地转写默认使用 faster-whisper。真机语音识别准确度主要受两处影响：
+语音转写只调用远程 HTTP API，不再加载本地 Whisper 模型，也不依赖 Python、ffmpeg 或常驻 worker。移动端仍应使用 `RecordingPresets.HIGH_QUALITY` 录制 m4a/aac，以保证上游识别质量。
 
-- 移动端录音质量：`RecordingPresets.HIGH_QUALITY` 会在 Android 上录制 m4a/aac；不要退回 `LOW_QUALITY`，后者在 Android 上是 3gp/amr_nb，文件很小但识别明显更差。
-- 本地 Whisper 模型：`.env` 中 `LOCAL_WHISPER_MODEL="small"` 是当前本地默认。`tiny/base` 更快但中文短句准确度不足；`small` 较慢但更适合真机测试。
-- 常驻 worker：后端启动后会预热 `scripts/local_transcribe_worker.py`，只加载一次 faster-whisper 模型；后续语音复用同一进程，避免每次重新加载模型。需要临时禁用时设置 `LOCAL_TRANSCRIPTION_WORKER="false"`，会回退到单次 Python 脚本。
-- 中文输出：`.env` 中保留 `LOCAL_WHISPER_LANGUAGE="zh"` 和 `LOCAL_WHISPER_INITIAL_PROMPT`，要求普通话、简体中文转写，避免识别结果和故事内容变成繁体。
-- 解码参数：保留 `LOCAL_WHISPER_BEAM_SIZE="5"`、`LOCAL_WHISPER_BEST_OF="5"` 和服务里的 VAD/低温配置，优先保证准确度。
+OpenAI 兼容转写配置：
 
-Azure Speech 可作为语音转写上游备选。安装 Python SDK 后，在 `.env` 中配置：
+```env
+TRANSCRIPTION_MODE="openai-first"
+OPENAI_TRANSCRIPTION_BASE_URL="https://api.openai.com/v1"
+OPENAI_TRANSCRIPTION_API_KEY="replace-me"
+OPENAI_TRANSCRIPTION_MODEL="gpt-4o-mini-transcribe"
+OPENAI_TRANSCRIPTION_LANGUAGE="zh"
+OPENAI_TRANSCRIPTION_TIMEOUT_MS="60000"
+```
+
+`OPENAI_TRANSCRIPTION_API_KEY` 留空时会回退到 `OPENAI_API_KEY`；转写网关与故事网关不同时，必须显式设置 `OPENAI_TRANSCRIPTION_BASE_URL`。
+
+Azure Fast Transcription REST 可作为备选：
 
 ```env
 TRANSCRIPTION_MODE="azure-first"
 AZURE_SPEECH_KEY="这里填你的 Key 1"
 AZURE_SPEECH_REGION="westus2"
 AZURE_SPEECH_ENDPOINT="https://westus2.api.cognitive.microsoft.com/"
+AZURE_SPEECH_API_VERSION="2024-11-15"
 AZURE_SPEECH_LANGUAGE="zh-CN"
-AZURE_SPEECH_PROFANITY="raw"
-AZURE_SPEECH_INITIAL_SILENCE_TIMEOUT_MS="10000"
-AZURE_SPEECH_END_SILENCE_TIMEOUT_MS="1500"
-AZURE_SPEECH_SEGMENTATION_SILENCE_TIMEOUT_MS="1000"
-AZURE_SPEECH_FILE_TIMEOUT_SECONDS="120"
-AZURE_SPEECH_PHRASES="coco,小宇宙,创作线"
 AZURE_TRANSCRIPTION_TIMEOUT_MS="150000"
 ```
 
-安装依赖：
-
-```bash
-pip install azure-cognitiveservices-speech
-```
-
 `TRANSCRIPTION_MODE` 支持：
-- `local-first`：先本地 faster-whisper，再 Azure Speech，再 OpenAI transcription。
-- `azure-first`：先 Azure Speech，再本地 faster-whisper，再 OpenAI transcription。
-- `openai-first`：先 OpenAI transcription，再 Azure Speech，再本地 faster-whisper。
+- `openai-first`：先 OpenAI 兼容转写 API，失败后尝试 Azure。
+- `azure-first`：先 Azure Fast Transcription REST，失败后尝试 OpenAI。
 
-Azure 脚本路径默认是 `scripts/azure_transcribe.py`，可用 `AZURE_TRANSCRIBE_SCRIPT` 覆盖；Python 命令默认复用 `LOCAL_WHISPER_PYTHON`，也可用 `AZURE_SPEECH_PYTHON` 单独指定。
-
-手机端上传的 m4a/aac 在送入 Azure Speech SDK 前会先经 `ffmpeg` 转成 16kHz mono `pcm_s16le` wav，避免 Azure 对 m4a 文件头报 `SPXERR_INVALID_HEADER`。默认开启；如需调试原始文件，可设置 `AZURE_SPEECH_TRANSCODE_AUDIO="false"`。本机需要能在 `PATH` 中找到 `ffmpeg`，或显式设置 `FFMPEG_BIN`。
-
-Azure 参数选择：上传音频文件使用连续识别而不是 `recognize_once()`，避免 15 秒单句上限；默认 `zh-CN`、`OutputFormat.Detailed`、敏感词原文、10 秒起始静音、1.5 秒结尾静音、1 秒分段静音。`AZURE_SPEECH_PHRASES` 可放产品词、孩子常用角色名或专有名词，用逗号分隔。
-
-远端 OpenAI transcription 当前网关 `/audio/transcriptions` 返回 404，因此本地 faster-whisper 或 Azure Speech 是当前可靠路径。
+任一 API 未配置、超时或返回空文本时会继续尝试下一路；全部失败则返回 `transcriptionStatus=unavailable`。

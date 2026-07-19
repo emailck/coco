@@ -1,5 +1,7 @@
 # coco｜faster-whisper 接入说明
 
+> 已停用：云部署版本已删除 faster-whisper 与本地转写脚本。本文仅保留为历史记录，现行转写链路见 `backend/README.md`。
+
 ## 当前状态
 
 本地转写脚本 `scripts/local_transcribe.py` 已经改成：

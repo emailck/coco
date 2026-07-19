@@ -463,8 +463,8 @@ Authorization: Bearer <token>
   "messageId": "msg_xxx",
   "transcript": "我觉得操场下面住着一只龙。",
   "transcriptionStatus": "success",
-  "transcriptionProvider": "local",
-  "transcriptionMode": "local-first",
+  "transcriptionProvider": "openai",
+  "transcriptionMode": "openai-first",
   "generatedId": "gen_xxx",
   "storyStatus": "generated",
   "storyProvider": "fallback"
@@ -480,12 +480,10 @@ Authorization: Bearer <token>
   - `success`
   - `unavailable`
 - `transcriptionProvider`
-  - `local`
   - `azure`
   - `openai`
   - `null`
 - `transcriptionMode`
-  - `local-first`
   - `azure-first`
   - `openai-first`
 - `storyStatus`
@@ -501,7 +499,7 @@ Authorization: Bearer <token>
 - 若缺少 `contextId`，自动创建新的 context
 - 创建一条 `type=audio` 的 message
 - 先按当前转写策略拿 transcript
-- 本地转写子进程超时后自动返回 `unavailable`，避免请求长时间挂住
+- 远程转写 API 超时或全部不可用时返回 `unavailable`
 - transcript 存在时自动继续 story 生成
 - 返回转写与生成状态，便于 App 与测试判断链路卡点
 - 如果当前 context 已有故事配置，则语音生成也会读取这份配置

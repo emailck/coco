@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import Fastify from 'fastify';
 import app from '../../src/app';
 import { createAuthenticatedUser } from '../auth-helper';
-import { withMockLocalTranscription } from '../transcription-helper';
+import { withMockOpenAITranscription } from '../transcription-helper';
 
 test('contexts list is isolated per user and cross-user detail access is blocked', async () => {
   const fastify = Fastify();
@@ -185,7 +185,7 @@ test('universe listing is isolated even when childId is the same across users', 
 });
 
 test('cross-user audio upload into another user context is blocked', async () => {
-  await withMockLocalTranscription('别人不应该能把语音挂进这条线。', async () => {
+  await withMockOpenAITranscription('别人不应该能把语音挂进这条线。', async () => {
     const fastify = Fastify();
     await fastify.register(app);
 

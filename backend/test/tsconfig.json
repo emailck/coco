@@ -2,7 +2,9 @@
   "extends": "../tsconfig.json",
   "compilerOptions": {
     "baseUrl": ".",
-    "noEmit": true
+    "noEmit": false,
+    "outDir": "../.test-dist",
+    "rootDir": ".."
   },
   "include": ["../src/**/*.ts", "**/*.ts"]
 }

@@ -31,8 +31,7 @@
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
       ],
-      "package": "com.anonymous.cocomobile",
-      "usesCleartextTraffic": true
+      "package": "com.anonymous.cocomobile"
     },
     "web": {
       "favicon": "./assets/favicon.png"

@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import Fastify from 'fastify';
 import app from '../../src/app';
 import { createAuthenticatedUser } from '../auth-helper';
-import { withMockLocalTranscription } from '../transcription-helper';
+import { withMockOpenAITranscription } from '../transcription-helper';
 
 test('POST /media/upload-audio stores file and reports unavailable transcription cleanly', async () => {
-  await withMockLocalTranscription('', async () => {
+  await withMockOpenAITranscription('', async () => {
     const fastify = Fastify();
     await fastify.register(app);
     const auth = await createAuthenticatedUser(fastify);
@@ -27,14 +27,14 @@ test('POST /media/upload-audio stores file and reports unavailable transcription
     assert.equal(res.statusCode, 200);
     const body = res.json();
     assert.equal(body.ok, true);
-    assert.ok(body.savedPath);
+    assert.equal(body.savedPath, undefined);
     assert.ok(body.contextId);
     assert.ok(body.messageId);
     assert.equal(body.generatedId, null);
     assert.equal(body.transcript, null);
     assert.equal(body.transcriptionStatus, 'unavailable');
     assert.equal(body.transcriptionProvider, null);
-    assert.equal(body.transcriptionMode, 'local-first');
+    assert.equal(body.transcriptionMode, 'openai-first');
     assert.equal(body.storyStatus, 'skipped');
     assert.equal(body.storyProvider, null);
 

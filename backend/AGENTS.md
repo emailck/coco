@@ -19,9 +19,10 @@
 - User likes for AI-generated story segments are stored in `GeneratedItemLike` and exposed through `/generated-items/:id/like` plus `/likes`; keep them account-scoped and verify generated items belong to the authenticated user before mutation.
 - Continuing an existing creative session must pass that session's recent messages and generated story results into story generation so follow-up input expands the same story instead of starting over.
 - Existing-session text continuation and voice continuation expose NDJSON streaming endpoints; keep streaming API docs current when changing event names, fallback behavior, or non-streaming exceptions.
-- Local faster-whisper transcription uses a warmed worker by default; Azure Speech is an optional upstream provider; keep `backend/README.md` current when changing worker, model, timeout, provider order, or fallback behavior.
-- Azure Speech file transcription expects mobile m4a/aac to be transcoded through ffmpeg to 16kHz mono PCM wav before SDK recognition.
+- Speech transcription must use remote HTTP APIs only; do not add local model, Python worker, ffmpeg, or process-spawn dependencies.
+- OpenAI-compatible transcription and Azure Fast Transcription REST are the supported providers; keep `backend/README.md` current when changing endpoints, models, timeouts, provider order, or fallback behavior.
 - Public deployment defaults must keep backend bound to `127.0.0.1` behind a reverse proxy, use a strong non-default `ADMIN_API_KEY`, keep API responses `no-store`, and avoid returning local upload paths to clients.
+- Container deployments must mount persistent storage for both the SQLite database and `uploads/`; the provided Docker image uses `/data` for both.
 - In production, account/request-level custom AI upstream URLs are disabled unless `ALLOW_CUSTOM_AI_UPSTREAMS=true`; if enabled, only HTTPS non-local upstream URLs are accepted.
 
 ## Work Guidance

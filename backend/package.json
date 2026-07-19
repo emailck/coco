@@ -7,9 +7,11 @@
     "test": "test"
   },
   "scripts": {
-    "test": "npm run build:ts && tsc -p test/tsconfig.json && c8 node --test -r ts-node/register \"test/**/*.ts\"",
+    "test": "npm run build:ts && npm run build:test && node scripts/run_tests.js",
     "start": "npm run build:ts && node dist/server.js",
+    "start:prod": "prisma migrate deploy && node dist/server.js",
     "build:ts": "tsc",
+    "build:test": "tsc -p test/tsconfig.json",
     "watch:ts": "tsc -w",
     "dev": "npm run build:ts && node dist/server.js",
     "dev:stable": "scripts\\start_backend_stable.cmd",
@@ -23,19 +25,15 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@fastify/autoload": "^6.0.0",
     "@prisma/client": "^6.8.2",
-    "fastify": "^5.0.0",
-    "fastify-cli": "^7.4.1",
-    "fastify-plugin": "^5.0.0"
+    "dotenv": "^17.4.2",
+    "fastify": "^5.10.0",
+    "fastify-plugin": "^5.0.0",
+    "prisma": "^6.8.2"
   },
   "devDependencies": {
     "@types/node": "^24.0.8",
-    "c8": "^10.1.2",
-    "concurrently": "^9.0.0",
     "fastify-tsconfig": "^3.0.0",
-    "prisma": "^6.8.2",
-    "ts-node": "^10.4.0",
     "typescript": "~5.9.2"
   }
 }

@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import Fastify from 'fastify';
 import app from '../../src/app';
 import { createAuthenticatedUser } from '../auth-helper';
-import { withMockLocalTranscription } from '../transcription-helper';
+import { withMockOpenAITranscription } from '../transcription-helper';
 
 test('audio upload with adjust intent revises the latest generated result', async () => {
-  await withMockLocalTranscription('不要那么吓人，改得更温柔一点。', async () => {
+  await withMockOpenAITranscription('不要那么吓人，改得更温柔一点。', async () => {
     const fastify = Fastify();
     await fastify.register(app);
     const auth = await createAuthenticatedUser(fastify);
@@ -67,7 +67,8 @@ test('audio upload with adjust intent revises the latest generated result', asyn
 
     const detail = afterDetail.json();
     assert.equal(detail.generatedItems.length >= 2, true);
-    const latest = detail.generatedItems[0];
+    const latest = detail.generatedItems.at(-1);
+    assert.ok(latest);
     assert.notEqual(latest.id, originalStory.id);
     assert.equal(
       detail.messages.some(
@@ -80,7 +81,7 @@ test('audio upload with adjust intent revises the latest generated result', asyn
 });
 
 test('audio adjust intent requires an existing generated result', async () => {
-  await withMockLocalTranscription('改得更温柔一点。', async () => {
+  await withMockOpenAITranscription('改得更温柔一点。', async () => {
     const fastify = Fastify();
     await fastify.register(app);
     const auth = await createAuthenticatedUser(fastify);

@@ -24,12 +24,10 @@ export async function POST(request: Request) {
   const apiKey = normalizeText(formData.get('apiKey'));
   const model = normalizeText(formData.get('model'));
 
-  if (baseUrl) aiUpstream.baseUrl = baseUrl;
-  if (apiKey) aiUpstream.apiKey = apiKey;
-  if (model) aiUpstream.model = model;
-
-  if (provider === 'default' && (baseUrl || apiKey || model)) {
-    aiUpstream.provider = 'openai';
+  if (provider !== 'default') {
+    if (baseUrl) aiUpstream.baseUrl = baseUrl;
+    if (apiKey) aiUpstream.apiKey = apiKey;
+    if (model) aiUpstream.model = model;
   }
 
   try {

@@ -1,6 +1,5 @@
 import Fastify from 'fastify';
 import app from './app';
-import { warmupLocalTranscriptionWorker } from './services/local-transcription';
 
 async function start() {
   const fastify = Fastify({
@@ -14,7 +13,6 @@ async function start() {
 
   try {
     await fastify.listen({ port, host });
-    warmupLocalTranscriptionWorker();
   } catch (err) {
     fastify.log.error(err);
     process.exit(1);

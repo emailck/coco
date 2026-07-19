@@ -5,9 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { transcribeAudioWithAzure } from '../../src/services/azure-transcription';
 import { transcribeAudio } from '../../src/services/transcription';
-import { withMockAzureTranscription, withMockLocalTranscription } from '../transcription-helper';
+import { withMockApiTranscription, withMockAzureTranscription } from '../transcription-helper';
 
-test('azure transcription script result can be selected with azure-first mode', async () => {
+test('azure transcription API result can be selected with azure-first mode', async () => {
   await withMockAzureTranscription('小熊想把月亮装进水杯里。', async () => {
     const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'coco-audio-'));
     const audioPath = path.join(tempDir, 'audio.wav');
@@ -56,23 +56,19 @@ test('azure transcription is skipped when azure env is missing', async () => {
   }
 });
 
-test('local-first falls through to azure before openai when local returns empty', async () => {
-  await withMockLocalTranscription('', async () => {
-    await withMockAzureTranscription('飞船在厨房里找到了星星盐。', async () => {
-      process.env.TRANSCRIPTION_MODE = 'local-first';
+test('openai-first falls through to Azure when the OpenAI API returns no text', async () => {
+  await withMockApiTranscription({ openai: '', azure: '飞船在厨房里找到了星星盐。', mode: 'openai-first' }, async () => {
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'coco-audio-'));
+    const audioPath = path.join(tempDir, 'audio.wav');
+    await fs.writeFile(audioPath, 'fake-audio-content', 'utf8');
 
-      const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'coco-audio-'));
-      const audioPath = path.join(tempDir, 'audio.wav');
-      await fs.writeFile(audioPath, 'fake-audio-content', 'utf8');
-
-      try {
-        const result = await transcribeAudio(audioPath);
-        assert.equal(result.transcript, '飞船在厨房里找到了星星盐。');
-        assert.equal(result.provider, 'azure');
-        assert.equal(result.mode, 'local-first');
-      } finally {
-        await fs.rm(tempDir, { recursive: true, force: true });
-      }
-    });
+    try {
+      const result = await transcribeAudio(audioPath);
+      assert.equal(result.transcript, '飞船在厨房里找到了星星盐。');
+      assert.equal(result.provider, 'azure');
+      assert.equal(result.mode, 'openai-first');
+    } finally {
+      await fs.rm(tempDir, { recursive: true, force: true });
+    }
   });
 });

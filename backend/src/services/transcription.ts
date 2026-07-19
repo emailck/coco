@@ -1,10 +1,9 @@
 import { logInfo } from '../lib/logger';
 import { transcribeAudioWithAzure } from './azure-transcription';
-import { transcribeAudioLocally } from './local-transcription';
 import { transcribeAudioWithOpenAI } from './openai-transcription';
 
-export type TranscriptionProvider = 'local' | 'openai' | 'azure';
-export type TranscriptionMode = 'local-first' | 'openai-first' | 'azure-first';
+export type TranscriptionProvider = 'openai' | 'azure';
+export type TranscriptionMode = 'openai-first' | 'azure-first';
 export type TranscriptionStatus = 'success' | 'unavailable';
 
 type ProviderAttempt = {
@@ -42,15 +41,11 @@ function unavailableResult(mode: TranscriptionMode): TranscriptionResult {
 }
 
 function getTranscriptionMode(): TranscriptionMode {
-  if (process.env.TRANSCRIPTION_MODE === 'openai-first') {
-    return 'openai-first';
-  }
-
   if (process.env.TRANSCRIPTION_MODE === 'azure-first') {
     return 'azure-first';
   }
 
-  return 'local-first';
+  return 'openai-first';
 }
 
 function getProviderAttempts(mode: TranscriptionMode): ProviderAttempt[] {
@@ -58,20 +53,10 @@ function getProviderAttempts(mode: TranscriptionMode): ProviderAttempt[] {
     return [
       { provider: 'openai', transcribe: transcribeAudioWithOpenAI },
       { provider: 'azure', transcribe: transcribeAudioWithAzure },
-      { provider: 'local', transcribe: transcribeAudioLocally },
-    ];
-  }
-
-  if (mode === 'azure-first') {
-    return [
-      { provider: 'azure', transcribe: transcribeAudioWithAzure },
-      { provider: 'local', transcribe: transcribeAudioLocally },
-      { provider: 'openai', transcribe: transcribeAudioWithOpenAI },
     ];
   }
 
   return [
-    { provider: 'local', transcribe: transcribeAudioLocally },
     { provider: 'azure', transcribe: transcribeAudioWithAzure },
     { provider: 'openai', transcribe: transcribeAudioWithOpenAI },
   ];

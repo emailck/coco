@@ -143,8 +143,8 @@ export type UploadAudioResult = {
   messageId: string;
   transcript: string | null;
   transcriptionStatus: 'success' | 'unavailable';
-  transcriptionProvider: 'local' | 'openai' | 'azure' | null;
-  transcriptionMode: 'local-first' | 'openai-first' | 'azure-first';
+  transcriptionProvider: 'openai' | 'azure' | null;
+  transcriptionMode: 'openai-first' | 'azure-first';
   generatedId: string | null;
   storyStatus: 'generated' | 'skipped';
   storyProvider: 'openai' | 'anthropic' | 'fallback' | null;

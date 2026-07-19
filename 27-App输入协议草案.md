@@ -72,8 +72,8 @@
   "messageId": "msg_xxx",
   "transcript": "The play ground hides a dragon under the ground.",
   "transcriptionStatus": "success",
-  "transcriptionProvider": "local",
-  "transcriptionMode": "local-first",
+  "transcriptionProvider": "openai",
+  "transcriptionMode": "openai-first",
   "generatedId": "gen_xxx",
   "storyStatus": "generated",
   "storyProvider": "fallback"

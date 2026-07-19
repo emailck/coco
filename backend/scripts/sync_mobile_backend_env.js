@@ -49,7 +49,11 @@ const preferred = addresses[0];
 const backendUrl = `http://${preferred.address}:3001`;
 const targetPath = path.resolve(__dirname, '..', '..', 'coco-mobile', '.env');
 
-fs.writeFileSync(targetPath, `EXPO_PUBLIC_COCO_BACKEND_URL=${backendUrl}\n`, 'utf8');
+fs.writeFileSync(
+  targetPath,
+  `EXPO_PUBLIC_COCO_BACKEND_URL=${backendUrl}\nEXPO_PUBLIC_COCO_ALLOW_CLEARTEXT=true\n`,
+  'utf8',
+);
 
 console.log(`Selected interface: ${preferred.name}`);
 console.log(`Wrote ${targetPath}`);

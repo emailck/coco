@@ -9,7 +9,7 @@
 ## Local Contracts
 - Android build pitfalls and commands are documented in `ANDROID_BUILD_NOTES.md`.
 - Keep local LAN testing pointed at the backend through `EXPO_PUBLIC_COCO_BACKEND_URL` in `.env`.
-- LAN HTTP backend requires cleartext traffic in Android installable builds; keep `app.json` and the generated main Android manifest aligned.
+- LAN HTTP backend requires `EXPO_PUBLIC_COCO_ALLOW_CLEARTEXT=true`; production builds must use HTTPS and leave cleartext disabled through `app.config.ts`.
 - Prefer Metro/dev-client workflows for day-to-day JS/TS testing; avoid full native rebuilds unless native dependencies, Expo config, or Android project files change.
 - Do not run `expo prebuild --clean` casually; it invalidates native project state and can force slow Gradle/NDK rebuilds.
 - Existing-session text and voice continuation should use backend NDJSON streaming so story text appears sentence by sentence and sentence TTS is queued; result adjustment remains non-streaming unless explicitly changed.
