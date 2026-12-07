@@ -12,7 +12,7 @@
 - LAN HTTP backend requires `EXPO_PUBLIC_COCO_ALLOW_CLEARTEXT=true`; production builds must use HTTPS and leave cleartext disabled through `app.config.ts`.
 - Prefer Metro/dev-client workflows for day-to-day JS/TS testing; avoid full native rebuilds unless native dependencies, Expo config, or Android project files change.
 - Do not run `expo prebuild --clean` casually; it invalidates native project state and can force slow Gradle/NDK rebuilds.
-- Existing-session text and voice continuation should use backend NDJSON streaming so story text appears sentence by sentence and sentence TTS is queued; result adjustment remains non-streaming unless explicitly changed.
+- Existing-session text and voice continuation should use backend NDJSON streaming so story text appears sentence by sentence and sentence TTS is queued; result adjustment remains non-streaming unless explicitly changed. A `story` event of type `reset` means the backend discarded a failed upstream attempt: clear the streaming card and stop/discard queued sentence audio before applying later events.
 - Photo-assisted story creation uses `expo-image-picker` to upload an image first, then passes the returned image message id with the next text or voice continuation so backend vision can combine the photo and child input.
 - AI upstream settings in the mobile settings UI are backend account settings, not local-only preferences; choosing OpenAI/Anthropic with blank URL/key/model must leave backend defaults in effect.
 - Story segment “点心” likes are backend account state: chat cards toggle `/generated-items/:id/like`, and the “我的点心” drawer entry reads `/likes`.

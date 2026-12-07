@@ -10,7 +10,9 @@ export type StoryStreamEvent =
   | { type: 'summary'; text: string }
   | { type: 'sentence'; text: string }
   | { type: 'question'; text: string }
-  | { type: 'done' };
+  | { type: 'done' }
+  /** 本次尝试已推送的内容作废：客户端应清空流式卡片和逐句音频，等待重新输出 */
+  | { type: 'reset' };
 
 const LOG_SCOPE = 'streaming-story-generator';
 
@@ -107,6 +109,9 @@ async function streamStoryFromUpstream(
 /**
  * 按 provider 顺序流式生成故事；全部失败返回 null，由调用方决定是否走非流式兜底。
  * clientSignal 触发后立即取消当前上游，且不再尝试后续 provider。
+ *
+ * 某个 provider 输出到一半失败时，会先推送 reset 事件让客户端丢弃半截内容，
+ * 再尝试下一个 provider。因此返回 null 时客户端视图已是干净的，兜底可直接补推。
  */
 export async function streamStoryFromIdeaWithProvider(
   idea: string,
@@ -118,8 +123,19 @@ export async function streamStoryFromIdeaWithProvider(
     if (clientSignal?.aborted) return null;
     const upstream = resolveLlmUpstream(provider, config.aiUpstream);
     if (!upstream) continue;
-    const story = await streamStoryFromUpstream(upstream, idea, config, onEvent, clientSignal);
+
+    let emittedCount = 0;
+    const story = await streamStoryFromUpstream(upstream, idea, config, (event) => {
+      emittedCount += 1;
+      onEvent(event);
+    }, clientSignal);
     if (story) return { provider, story };
+
+    // 客户端已断开时无需撤回；否则撤回本次尝试的半截输出，避免与后续输出拼接重复
+    if (emittedCount > 0 && !clientSignal?.aborted) {
+      logInfo(LOG_SCOPE, 'stream attempt failed after partial output, reset sent', { provider, emittedCount });
+      onEvent({ type: 'reset' });
+    }
   }
   return null;
 }

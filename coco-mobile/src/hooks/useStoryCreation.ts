@@ -99,6 +99,13 @@ export function useStoryCreation({
   /** 流式故事事件：更新占位卡片，句子同时送去逐句 TTS */
   function handleStoryEvent(storyEvent: StoryStreamData) {
     if (storyEvent.type === 'done') return;
+    if (storyEvent.type === 'reset') {
+      // 服务端换备用 provider 重新生成：清空卡片与半截朗读，避免新旧内容拼接重复
+      playback.stopPlayback();
+      playback.resetStreamingAudio();
+      setStreamingGenerated(createStreamingPlaceholder('正在生成…'));
+      return;
+    }
     setStreamingGenerated((current) => applyStoryStreamEvent(current, storyEvent));
     if (storyEvent.type === 'sentence') {
       void playback.synthesizeAndPlaySentence(storyEvent.text);

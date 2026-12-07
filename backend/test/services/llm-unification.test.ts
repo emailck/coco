@@ -138,6 +138,75 @@ test('流式生成：带安全指令与完整风格描述，并按行解析 NDJS
   }
 });
 
+/** OpenAI 风格：推送若干行后直接断开连接，模拟上游输出到一半失败 */
+function openaiPartialThenDrop(res: http.ServerResponse, lines: string[]) {
+  res.writeHead(200, { 'content-type': 'text/event-stream' });
+  for (const content of lines) {
+    res.write(`data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`);
+  }
+  setTimeout(() => res.destroy(), 50);
+}
+
+function anthropicStream(res: http.ServerResponse, lines: string[]) {
+  res.writeHead(200, { 'content-type': 'text/event-stream' });
+  for (const text of lines) {
+    res.write(`data: ${JSON.stringify({ type: 'content_block_delta', delta: { type: 'text_delta', text } })}\n\n`);
+  }
+  res.end();
+}
+
+test('流式中途失败切换 provider：先推 reset 撤回半截输出，再输出备用 provider 的完整故事', async () => {
+  const openai = await startFakeUpstream((_req, res) =>
+    openaiPartialThenDrop(res, ['{"type":"title","text":"半截标题"}\n{"type":"sentence","text":"半截句子。"}\n']),
+  );
+  const anthropic = await startFakeUpstream((_req, res) =>
+    anthropicStream(res, ['{"type":"title","text":"完整标题"}\n', '{"type":"sentence","text":"完整句子。"}\n{"type":"done"}']),
+  );
+  try {
+    await withUpstreamEnv(
+      { OPENAI_BASE_URL: openai.baseUrl, OPENAI_API_KEY: 'openai-key', ANTHROPIC_BASE_URL: anthropic.baseUrl, ANTHROPIC_API_KEY: 'anthropic-key' },
+      async () => {
+        const events: StoryStreamEvent[] = [];
+        const result = await streamStoryFromIdeaWithProvider('小熊找星星', {}, (event) => events.push(event));
+
+        assert.equal(result?.provider, 'anthropic');
+        assert.equal(result?.story.microStory, '完整句子。', '落库内容只来自成功的 provider');
+        assert.deepEqual(events.map((event) => event.type), ['title', 'sentence', 'reset', 'title', 'sentence', 'done']);
+      },
+    );
+  } finally {
+    await openai.close();
+    await anthropic.close();
+  }
+});
+
+test('流式全部失败：未输出过内容的尝试不推 reset，输出过半截的尝试推 reset 后返回 null', async () => {
+  const openai = await startFakeUpstream((_req, res) => {
+    res.writeHead(500, { 'content-type': 'application/json' });
+    res.end('{"error":"boom"}');
+  });
+  const anthropic = await startFakeUpstream((_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.write(`data: ${JSON.stringify({ type: 'content_block_delta', delta: { type: 'text_delta', text: '{"type":"title","text":"半截"}\n' } })}\n\n`);
+    setTimeout(() => res.destroy(), 50);
+  });
+  try {
+    await withUpstreamEnv(
+      { OPENAI_BASE_URL: openai.baseUrl, OPENAI_API_KEY: 'openai-key', ANTHROPIC_BASE_URL: anthropic.baseUrl, ANTHROPIC_API_KEY: 'anthropic-key' },
+      async () => {
+        const events: StoryStreamEvent[] = [];
+        const result = await streamStoryFromIdeaWithProvider('小熊找星星', {}, (event) => events.push(event));
+
+        assert.equal(result, null);
+        assert.deepEqual(events.map((event) => event.type), ['title', 'reset'], '返回 null 时客户端视图应已被撤回干净');
+      },
+    );
+  } finally {
+    await openai.close();
+    await anthropic.close();
+  }
+});
+
 test('没有任何上游配置时返回 fallback，交由本地兜底生成', async () => {
   await withUpstreamEnv({}, async () => {
     const result = await generateStoryWithProvider('我想变成机器人去看别的星球');

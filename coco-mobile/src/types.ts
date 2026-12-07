@@ -53,7 +53,9 @@ export type StoryStreamData =
   | { type: 'summary'; text: string }
   | { type: 'sentence'; text: string }
   | { type: 'question'; text: string }
-  | { type: 'done' };
+  | { type: 'done' }
+  /** 服务端撤回本次尝试已推送的半截内容（切换备用 provider 前发送） */
+  | { type: 'reset' };
 
 export type StoryStreamDone = {
   messageId: string;

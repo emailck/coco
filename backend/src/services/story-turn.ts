@@ -89,6 +89,7 @@ function writeStoryAsEvents(story: StoryOutput, stream: NdjsonStream) {
 
 /**
  * 流式生成一轮故事：边生成边推送 story 事件；上游流式失败时回退非流式生成并拆句补推。
+ * 流式失败前已推送的半截内容由生成器用 reset 事件撤回，这里补推前无需再处理。
  * 客户端已断开时返回 null —— 调用方此时不应落库结果。
  */
 export async function streamStoryTurn(
