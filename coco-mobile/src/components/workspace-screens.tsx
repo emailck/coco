@@ -3,7 +3,7 @@ import { Image, Pressable, ScrollView, Text, TextInput, View } from 'react-nativ
 import { formatDateLabel, getPreviewText, getRoleLabel, normalizeChineseText } from '../lib/mobile-format';
 import { STORY_STYLE_OPTIONS } from '../lib/story-style';
 import { styles } from '../styles/mobileStyles';
-import type { AiUpstreamPreference, AuthUser, ComposerMode, ContextDetail, ContextSummary, GeneratedItem, LikedGeneratedItem, ParentInsightData, StoryStylePreference, StreamingGeneratedItem } from '../types';
+import type { AiUpstreamPreference, AuthUser, ComposerMode, ContextDetail, ContextSummary, GeneratedItem, LikedGeneratedItem, ParentInsightData, PendingThought, PendingVoice, SelectedPhoto, StoryStylePreference, StreamingGeneratedItem, TtsStatus } from '../types';
 import { ConnectionCard } from './mobile-ui';
 
 export function CaptureScreen({
@@ -50,11 +50,11 @@ export function CaptureScreen({
   detail: ContextDetail | null;
   latestGenerated: GeneratedItem | null;
   streamingGenerated: StreamingGeneratedItem | null;
-  pendingThought: { text: string; startedAt: number } | null;
-  pendingVoice: { uri: string; startedAt: number; intent: 'continue' | 'adjust' } | null;
-  selectedPhoto: { uri: string; messageId?: string; contextId?: string } | null;
+  pendingThought: PendingThought | null;
+  pendingVoice: PendingVoice | null;
+  selectedPhoto: SelectedPhoto | null;
   isUploadingPhoto: boolean;
-  ttsStatusByGeneratedId: Record<string, 'idle' | 'loading' | 'ready' | 'error'>;
+  ttsStatusByGeneratedId: Record<string, TtsStatus>;
   onReplayTts: (item: GeneratedItem) => void;
   onStopTts: () => void;
   onToggleGeneratedLike: (item: GeneratedItem) => void;
@@ -202,9 +202,9 @@ function ChatTranscript({
   detail: ContextDetail | null;
   latestGenerated: GeneratedItem | null;
   streamingGenerated: StreamingGeneratedItem | null;
-  pendingThought: { text: string; startedAt: number } | null;
-  pendingVoice: { uri: string; startedAt: number; intent: 'continue' | 'adjust' } | null;
-  ttsStatusByGeneratedId: Record<string, 'idle' | 'loading' | 'ready' | 'error'>;
+  pendingThought: PendingThought | null;
+  pendingVoice: PendingVoice | null;
+  ttsStatusByGeneratedId: Record<string, TtsStatus>;
   onReplayTts: (item: GeneratedItem) => void;
   onStopTts: () => void;
   onToggleGeneratedLike: (item: GeneratedItem) => void;
@@ -437,10 +437,13 @@ export function ParentInsightScreen({
           </View>
 
           <View style={styles.parentInsightCard}>
+            {/* 只在出现自伤类高危表达时提醒，平时不展示任何"关注"区块 */}
+            {insight?.concernLevel === 'attention' ? (
+              <InsightSection title="需要重点关注" items={insight.attentionSignals} emptyText="" />
+            ) : null}
             <InsightSection title="兴趣线索" items={insight?.interests || data.stats.topInterests || []} emptyText="还需要更多记录来判断兴趣。" />
             <InsightSection title="表达优势" items={insight?.strengths || []} emptyText="继续积累几条创作后会更清楚。" />
             <InsightSection title="孩子问过的问题" items={insight?.questions || []} emptyText="最近暂时没有明显问题句。" />
-            <InsightSection title="可能需要留意" items={insight?.possibleConcerns || []} emptyText="暂未看到需要特别留意的线索。" />
             <InsightSection title="可以这样聊" items={insight?.conversationStarters || []} emptyText="继续记录后会生成更贴近孩子的问题。" />
           </View>
 

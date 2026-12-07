@@ -1,12 +1,8 @@
 import { FastifyPluginAsync } from 'fastify';
 import { prisma } from '../../lib/db';
+import { pickStyle } from '../../lib/request-fields';
 import { buildStoryOutputFromStoredItem, reviseStoryDetailed } from '../../services/story-generator';
-import { mergeSessionStoryConfig, normalizeSessionStoryConfig, withRuntimeAiUpstream } from '../../services/session-config';
-import { toRuntimeAiUpstream } from '../../services/ai-upstream-settings';
-
-function pickStyle(value: unknown) {
-  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
-}
+import { prepareStoryTurn, saveStoryTurnResult } from '../../services/story-turn';
 
 const contextReviseRoute: FastifyPluginAsync = async (fastify) => {
   fastify.post('/contexts/:id/revise', { preHandler: fastify.requireAuth }, async (request, reply) => {
@@ -18,7 +14,6 @@ const contextReviseRoute: FastifyPluginAsync = async (fastify) => {
     const { id } = request.params as { id: string };
     const body = request.body as { instruction?: string; style?: string; aiUpstream?: unknown };
     const instruction = body?.instruction?.trim();
-    const incomingStyle = pickStyle(body?.style);
 
     if (!instruction) {
       return reply.status(400).send({ error: 'instruction_required' });
@@ -43,9 +38,13 @@ const contextReviseRoute: FastifyPluginAsync = async (fastify) => {
       return reply.status(400).send({ error: 'no_generated_item_to_adjust' });
     }
 
-    const currentConfig = normalizeSessionStoryConfig(session.configJson);
-    const effectiveConfig = mergeSessionStoryConfig(currentConfig, { style: incomingStyle });
-    const currentStory = buildStoryOutputFromStoredItem(latestGenerated);
+    const turn = await prepareStoryTurn({
+      userId,
+      contextId: id,
+      storedConfig: session.configJson,
+      incomingStyle: pickStyle(body?.style),
+      requestAiUpstream: body?.aiUpstream,
+    });
     const message = await prisma.message.create({
       data: {
         contextId: id,
@@ -56,49 +55,21 @@ const contextReviseRoute: FastifyPluginAsync = async (fastify) => {
       },
     });
 
-    const userSettings = await prisma.user.findUnique({
-      where: { id: userId },
-      select: { aiUpstreamJson: true },
-    });
+    // 改写只基于上一版故事，不带会话历史
     const revision = await reviseStoryDetailed(
-      currentStory,
+      buildStoryOutputFromStoredItem(latestGenerated),
       instruction,
-      withRuntimeAiUpstream(
-        userSettings?.aiUpstreamJson ? { ...effectiveConfig, aiUpstream: toRuntimeAiUpstream(userSettings.aiUpstreamJson) } : effectiveConfig,
-        body?.aiUpstream,
-      ),
+      turn.withAiUpstream(turn.effectiveConfig),
     );
-    const story = revision.story;
-
-    const generated = await prisma.generatedItem.create({
-      data: {
-        contextId: id,
-        sourceMessageId: message.id,
-        title: story.title,
-        sparkSummary: story.sparkSummary,
-        seedCardJson: story.seedCard,
-        microStory: story.microStory,
-        parentQuestionsJson: story.parentQuestions,
-        universeHintsJson: story.universeHints,
-      },
-    });
-
-    await prisma.creativeSession.update({
-      where: { id },
-      data: {
-        title: story.title,
-        summary: story.sparkSummary,
-        configJson: effectiveConfig,
-      },
-    });
+    const generated = await saveStoryTurnResult(turn, message.id, revision.story);
 
     return {
       messageId: message.id,
       generatedId: generated.id,
-      title: story.title,
+      title: revision.story.title,
       storyProvider: revision.provider,
       revisionApplied: true,
-      config: effectiveConfig,
+      config: turn.effectiveConfig,
     };
   });
 };

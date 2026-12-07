@@ -566,6 +566,10 @@ Authorization: Bearer <token>
 - 新建创作线会读取账号默认值；创建请求显式传入 `style` 时，以请求传入值优先。
 - 已有创作线继续使用自己的 `configJson`，不被账号默认值反向覆盖。
 - 当前创作线内仍可用 `/style`、`/length`、`/prompt` 临时调整。
+- 续写 / 改写 / 语音接口（`/contexts/:id/messages[/stream]`、`/contexts/:id/revise`、`/media/upload-audio[/stream]`）的请求字段 `style` 为三态：
+  - 缺省该字段：沿用创作线已保存的风格（包括 `/style` 指令设置的）
+  - `null` 或空字符串：恢复"自动"风格（移动端选择"默认"时发送 `null`）
+  - 非空字符串：设为该风格，并立即保存到创作线
 
 ---
 
@@ -601,9 +605,8 @@ Authorization: Bearer <token>
       "interests": ["龙", "机器人"],
       "strengths": ["愿意持续表达想象"],
       "questions": ["为什么星球会发光？"],
-      "attentionSignals": ["出现过害怕或睡不着相关表达，适合确认这是故事设定还是现实担心。"],
-      "concernLevel": "watch",
-      "possibleConcerns": ["作为温和留意线索，不做诊断。"],
+      "attentionSignals": [],
+      "concernLevel": "none",
       "conversationStarters": ["你最想继续发明哪一部分？"],
       "summary": "分段展示给家长的总览。"
     }
@@ -617,8 +620,10 @@ Authorization: Bearer <token>
 #### 当前行为
 - 默认不主动生成分析；只有传 `analyze=1` / `ai=1` 时，才优先使用账号 AI 上游设置或后端默认 OpenAI/Anthropic 配置生成并保存新分析。
 - 上游不可用时回退到本地启发式分析，`analysis.provider = "heuristic"`，同样会保存。
-- `attentionSignals` 和 `concernLevel` 用于提示家长关注反复恐惧、孤独/被拒绝、自伤表达、强烈伤害画面等不寻常信号；只作为观察和继续沟通线索，不做心理/医学诊断。
-- `possibleConcerns` 只作为家长温和留意和继续追问的线索，不做心理/医学诊断。
+- 家长端定位是"理解孩子"的窗口，不是心理分析或监控工具：怪物、害怕、打斗、死亡/消失、孤单等儿童创作常见内容**不**作为任何信号。
+- `concernLevel` 只有 `none` / `attention` 两档：仅当孩子原话出现自伤、自杀、不想活等高危表达时为 `attention`，此时 `attentionSignals` 给出简要说明；否则 `attentionSignals` 为空数组。
+- 本地关键词命中自伤表达时强制 `attention`，模型输出不能将其降级；客户端仅在 `attention` 时展示"需要重点关注"区块。
+- 已移除 `possibleConcerns` 字段；旧报告中的 `watch` 等级读取时按 `none` 处理。
 - 目前按账号聚合；多孩子模型上线前，用最近创作线数量最多的 `childId` 作为主显示孩子名，同时返回 `childCount`。
 
 ---

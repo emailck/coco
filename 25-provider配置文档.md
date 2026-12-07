@@ -4,19 +4,17 @@
 
 当前故事生成链分为三层：
 
-### 1. openai-story-generator.ts
+### 1. llm-client.ts
 职责：
-- 直接调用 OpenAI 兼容 HTTP API
-- 负责请求上游模型
-- 负责结构化 JSON 解析
-- 出错时返回 `null`
+- 解析上游配置（账号级设置 → `.env`），统一超时与取消
+- 调用 OpenAI 兼容 / Anthropic Messages 两种 HTTP API（含流式 SSE）
+- 出错时返回 `null` / `false` 并记录日志
 
 ### 2. story-provider.ts
 职责：
-- 负责选择 provider
-- 当前先支持：
-  - `openai`
-  - `fallback`
+- 决定 provider 尝试顺序：带照片优先 `openai`；否则按账号级设置，再按 `STORY_AI_PROVIDER`
+- 负责结构化 JSON 解析与校验
+- 全部失败时返回 `fallback`
 
 ### 3. story-generator.ts
 职责：

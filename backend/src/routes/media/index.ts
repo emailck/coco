@@ -1,23 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { FastifyPluginAsync } from 'fastify';
 import { prisma } from '../../lib/db';
-import { buildStoryOutputFromStoredItem, generateStoryFromIdeaDetailed, reviseStoryDetailed, type StoryOutput } from '../../services/story-generator';
-import { mergeSessionStoryConfig, normalizeSessionStoryConfig, withRuntimeAiUpstream } from '../../services/session-config';
-import { buildSessionContextTurns } from '../../services/session-context';
-import { streamStoryFromIdeaWithProvider, type StoryStreamEvent } from '../../services/streaming-story-generator';
+import { openNdjsonStream } from '../../lib/ndjson-stream';
+import { pickPhotoMessageIds, pickStyle } from '../../lib/request-fields';
+import { buildStoryOutputFromStoredItem, generateStoryFromIdeaDetailed, reviseStoryDetailed } from '../../services/story-generator';
+import { mergeSessionStoryConfig, normalizeSessionStoryConfig } from '../../services/session-config';
+import { buildContinuationConfig, prepareStoryTurn, saveStoryTurnResult, streamStoryTurn } from '../../services/story-turn';
 import { transcribeAudio } from '../../services/transcription';
 import { synthesizeSpeech } from '../../services/mimo-tts';
-import { toRuntimeAiUpstream } from '../../services/ai-upstream-settings';
 import { commitUploadFile, removeUncommittedUpload, saveUploadFile } from '../../services/upload-storage';
 import { loadUploadLimitsConfig } from '../../config/upload-limits';
-
-function pickStyle(value: unknown) {
-  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
-}
-
-function writeStreamEvent(reply: { raw: NodeJS.WritableStream }, event: unknown) {
-  reply.raw.write(`${JSON.stringify(event)}\n`);
-}
 
 const { maxImageUploadBytes: MAX_IMAGE_UPLOAD_BYTES, maxAudioUploadBytes: MAX_AUDIO_UPLOAD_BYTES } = loadUploadLimitsConfig();
 
@@ -47,10 +39,76 @@ async function commitMessageUpload(
   }
 }
 
-function pickPhotoMessageIds(value: unknown) {
-  return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === 'string' && Boolean(item.trim())).map((item) => item.trim()).slice(-3)
-    : [];
+type AudioUploadBody = {
+  filename?: string;
+  contentBase64?: string;
+  childId?: string;
+  contextId?: string;
+  role?: 'child' | 'parent' | 'system';
+  intent?: 'continue' | 'adjust';
+  style?: string;
+  aiUpstream?: unknown;
+  photoMessageIds?: string[];
+};
+
+function parseAudioUploadBody(raw: unknown) {
+  const body = raw as AudioUploadBody | undefined;
+  return {
+    filename: body?.filename?.trim() || `audio-${randomUUID()}.bin`,
+    contentBase64: body?.contentBase64?.trim(),
+    childId: body?.childId?.trim() || 'default-child',
+    contextId: body?.contextId?.trim(),
+    role: body?.role || 'child',
+    intent: body?.intent === 'adjust' ? 'adjust' as const : 'continue' as const,
+    incomingStyle: pickStyle(body?.style),
+    photoMessageIds: pickPhotoMessageIds(body?.photoMessageIds),
+    aiUpstream: body?.aiUpstream,
+  };
+}
+
+type AudioUploadInput = ReturnType<typeof parseAudioUploadBody>;
+
+/** 语音创作所属会话：未传 contextId 时新建；传了则校验归属，不属于当前用户时返回 null */
+async function resolveAudioContext(userId: string, input: AudioUploadInput) {
+  if (!input.contextId) {
+    const context = await prisma.creativeSession.create({
+      data: {
+        userId,
+        childId: input.childId,
+        title: '新的语音创作',
+        summary: '等待转写与生成结果',
+        configJson: mergeSessionStoryConfig(normalizeSessionStoryConfig(null), { style: input.incomingStyle ?? undefined }),
+      },
+    });
+    return { contextId: context.id, storedConfig: context.configJson as unknown };
+  }
+
+  const existing = await prisma.creativeSession.findFirst({
+    where: { id: input.contextId, userId },
+    select: { configJson: true },
+  });
+  return existing ? { contextId: input.contextId, storedConfig: existing.configJson as unknown } : null;
+}
+
+/** 转写语音并写入消息；写入成功后把上传文件从 pending 区提交到正式目录 */
+async function transcribeAndSaveAudioMessage(
+  fastify: { log: { error: (value: unknown, message?: string) => void } },
+  contextId: string,
+  role: AudioUploadInput['role'],
+  upload: { savedPath: string; finalPath: string },
+) {
+  const transcription = await transcribeAudio(upload.savedPath);
+  const message = await prisma.message.create({
+    data: {
+      contextId,
+      role,
+      type: 'audio',
+      mediaUrl: upload.finalPath,
+      transcript: transcription.transcript,
+    },
+  });
+  await commitMessageUpload(fastify, message.id, upload);
+  return { message, transcription };
 }
 
 const mediaRoute: FastifyPluginAsync = async (fastify) => {
@@ -156,170 +214,62 @@ const mediaRoute: FastifyPluginAsync = async (fastify) => {
         return reply.status(401).send({ error: 'unauthorized' });
       }
 
-      const body = request.body as {
-        filename?: string;
-        contentBase64?: string;
-        childId?: string;
-        contextId?: string;
-        role?: 'child' | 'parent' | 'system';
-        intent?: 'continue' | 'adjust';
-        style?: string;
-        aiUpstream?: unknown;
-        photoMessageIds?: string[];
-      };
-      const filename = body?.filename?.trim() || `audio-${randomUUID()}.bin`;
-      const contentBase64 = body?.contentBase64?.trim();
-      const childId = body?.childId?.trim() || 'default-child';
-      const role = body?.role || 'child';
-      const intent = body?.intent === 'adjust' ? 'adjust' : 'continue';
-      const incomingStyle = pickStyle(body?.style);
-    const photoMessageIds = pickPhotoMessageIds(body?.photoMessageIds);
-
-      if (!contentBase64) {
+      const input = parseAudioUploadBody(request.body);
+      if (!input.contentBase64) {
         return reply.status(400).send({ error: 'contentBase64 is required' });
       }
 
-      const saved = saveUploadFile(filename, 'audio', contentBase64, MAX_AUDIO_UPLOAD_BYTES);
+      const saved = saveUploadFile(input.filename, 'audio', input.contentBase64, MAX_AUDIO_UPLOAD_BYTES);
       if (!saved) {
         return reply.status(400).send({ error: 'invalid_audio_upload' });
       }
-      const { safeName, savedPath, finalPath } = saved;
-      pendingUploadPath = savedPath;
+      pendingUploadPath = saved.savedPath;
 
-      let contextId = body?.contextId?.trim();
-      if (!contextId) {
-        const context = await prisma.creativeSession.create({
-          data: {
-            userId,
-            childId,
-            title: '新的语音创作',
-            summary: '等待转写与生成结果',
-            configJson: mergeSessionStoryConfig(normalizeSessionStoryConfig(null), { style: incomingStyle }),
-          },
-        });
-        contextId = context.id;
-      } else {
-        const existing = await prisma.creativeSession.findFirst({
-          where: { id: contextId, userId },
-          select: { id: true, configJson: true },
-        });
-
-        if (!existing) {
-          return reply.status(404).send({ error: 'context not found' });
-        }
+      const context = await resolveAudioContext(userId, input);
+      if (!context) {
+        return reply.status(404).send({ error: 'context not found' });
       }
-
-      const context = await prisma.creativeSession.findFirst({
-        where: { id: contextId, userId },
-        select: {
-          configJson: true,
-          messages: {
-            orderBy: { createdAt: 'asc' },
-          },
-          generatedItems: {
-            orderBy: { createdAt: 'asc' },
-          },
-        },
+      const turn = await prepareStoryTurn({
+        userId,
+        contextId: context.contextId,
+        storedConfig: context.storedConfig,
+        incomingStyle: input.incomingStyle,
+        requestAiUpstream: input.aiUpstream,
       });
-      const currentConfig = normalizeSessionStoryConfig(context?.configJson);
-      const effectiveConfig = mergeSessionStoryConfig(currentConfig, { style: incomingStyle });
-      const userSettings = await prisma.user.findUnique({
-        where: { id: userId },
-        select: { aiUpstreamJson: true },
-      });
+      // 续写需在写入语音消息之前加载历史；改写只基于上一版故事，不带历史
+      const generationConfig = input.intent === 'continue'
+        ? await buildContinuationConfig(turn, input.photoMessageIds)
+        : turn.withAiUpstream(turn.effectiveConfig);
 
-      if (contextId && incomingStyle && incomingStyle !== currentConfig.style) {
-        await prisma.creativeSession.update({
-          where: { id: contextId },
-          data: {
-            configJson: effectiveConfig,
-          },
-        });
-      }
-
-      const transcription = await transcribeAudio(savedPath);
-      const transcript = transcription.transcript;
-
-      const message = await prisma.message.create({
-        data: {
-          contextId,
-          role,
-          type: 'audio',
-          mediaUrl: finalPath,
-          transcript,
-        },
-      });
-      await commitMessageUpload(fastify, message.id, saved);
+      const { message, transcription } = await transcribeAndSaveAudioMessage(fastify, context.contextId, input.role, saved);
       pendingUploadPath = null;
+      const transcript = transcription.transcript;
 
       let generated = null;
       let storyProvider: 'openai' | 'anthropic' | 'fallback' | null = null;
       if (transcript) {
-        let story: StoryOutput;
         let generation;
-
-        if (intent === 'adjust') {
+        if (input.intent === 'adjust') {
           const latestGenerated = await prisma.generatedItem.findFirst({
-            where: { contextId },
+            where: { contextId: context.contextId },
             orderBy: { createdAt: 'desc' },
           });
-
           if (!latestGenerated) {
             return reply.status(400).send({ error: 'no_generated_item_to_adjust' });
           }
-
-          const currentStory = buildStoryOutputFromStoredItem(latestGenerated);
-          generation = await reviseStoryDetailed(
-            currentStory,
-            transcript,
-            withRuntimeAiUpstream(
-              userSettings?.aiUpstreamJson ? { ...effectiveConfig, aiUpstream: toRuntimeAiUpstream(userSettings.aiUpstreamJson) } : effectiveConfig,
-              body?.aiUpstream,
-            ),
-          );
+          generation = await reviseStoryDetailed(buildStoryOutputFromStoredItem(latestGenerated), transcript, generationConfig);
         } else {
-          const baseGenerationConfig = mergeSessionStoryConfig(effectiveConfig, {
-            contextTurns: buildSessionContextTurns(context?.messages ?? [], context?.generatedItems ?? []),
-        referenceImages: (context?.messages ?? [])
-              .filter((item) => photoMessageIds.includes(item.id) && item.type === 'image' && item.mediaUrl)
-              .map((item) => ({ path: item.mediaUrl as string, mimeType: item.rawText || undefined })),
-          });
-          const generationConfig = withRuntimeAiUpstream(
-            userSettings?.aiUpstreamJson ? { ...baseGenerationConfig, aiUpstream: toRuntimeAiUpstream(userSettings.aiUpstreamJson) } : baseGenerationConfig,
-            body?.aiUpstream,
-          );
           generation = await generateStoryFromIdeaDetailed(transcript, generationConfig);
         }
 
-        story = generation.story;
         storyProvider = generation.provider;
-        generated = await prisma.generatedItem.create({
-          data: {
-            contextId,
-            sourceMessageId: message.id,
-            title: story.title,
-            sparkSummary: story.sparkSummary,
-            seedCardJson: story.seedCard,
-            microStory: story.microStory,
-            parentQuestionsJson: story.parentQuestions,
-            universeHintsJson: story.universeHints,
-          },
-        });
-
-        await prisma.creativeSession.update({
-          where: { id: contextId },
-          data: {
-            title: story.title,
-            summary: story.sparkSummary,
-            configJson: effectiveConfig,
-          },
-        });
+        generated = await saveStoryTurnResult(turn, message.id, generation.story);
       }
 
       return {
         ok: true,
-        filename: safeName,
-        contextId,
+        filename: saved.safeName,
+        contextId: context.contextId,
         messageId: message.id,
         transcript,
         transcriptionStatus: transcription.status,
@@ -328,8 +278,8 @@ const mediaRoute: FastifyPluginAsync = async (fastify) => {
         generatedId: generated?.id ?? null,
         storyStatus: generated ? 'generated' : 'skipped',
         storyProvider,
-        config: effectiveConfig,
-        intent,
+        config: turn.effectiveConfig,
+        intent: input.intent,
       };
     } catch (error) {
       fastify.log.error(error, 'POST /media/upload-audio failed');
@@ -345,116 +295,44 @@ const mediaRoute: FastifyPluginAsync = async (fastify) => {
       return reply.status(401).send({ error: 'unauthorized' });
     }
 
-    const body = request.body as {
-      filename?: string;
-      contentBase64?: string;
-      childId?: string;
-      contextId?: string;
-      role?: 'child' | 'parent' | 'system';
-      intent?: 'continue' | 'adjust';
-      style?: string;
-      aiUpstream?: unknown;
-      photoMessageIds?: string[];
-    };
-    const filename = body?.filename?.trim() || `audio-${randomUUID()}.bin`;
-    const contentBase64 = body?.contentBase64?.trim();
-    const childId = body?.childId?.trim() || 'default-child';
-    const role = body?.role || 'child';
-    const intent = body?.intent === 'adjust' ? 'adjust' : 'continue';
-    const incomingStyle = pickStyle(body?.style);
-      const photoMessageIds = pickPhotoMessageIds(body?.photoMessageIds);
-
-    if (!contentBase64) {
+    const input = parseAudioUploadBody(request.body);
+    if (!input.contentBase64) {
       return reply.status(400).send({ error: 'contentBase64 is required' });
     }
-    if (intent === 'adjust') {
+    if (input.intent === 'adjust') {
       return reply.status(400).send({ error: 'stream_adjust_not_supported' });
     }
 
-    reply.raw.writeHead(200, {
-      'content-type': 'application/x-ndjson; charset=utf-8',
-      'cache-control': 'no-cache',
-      connection: 'keep-alive',
-    });
-
+    const stream = openNdjsonStream(reply.raw);
     let pendingUploadPath: string | null = null;
     try {
-      const saved = saveUploadFile(filename, 'audio', contentBase64, MAX_AUDIO_UPLOAD_BYTES);
+      const saved = saveUploadFile(input.filename, 'audio', input.contentBase64, MAX_AUDIO_UPLOAD_BYTES);
       if (!saved) {
-        writeStreamEvent(reply, { event: 'error', error: 'invalid_audio_upload' });
-        return;
+        stream.write({ event: 'error', error: 'invalid_audio_upload' });
+        return reply;
       }
-      const { savedPath, finalPath } = saved;
-      pendingUploadPath = savedPath;
+      pendingUploadPath = saved.savedPath;
 
-      let contextId = body?.contextId?.trim();
-      if (!contextId) {
-        const context = await prisma.creativeSession.create({
-          data: {
-            userId,
-            childId,
-            title: '新的语音创作',
-            summary: '等待转写与生成结果',
-            configJson: mergeSessionStoryConfig(normalizeSessionStoryConfig(null), { style: incomingStyle }),
-          },
-        });
-        contextId = context.id;
-      } else {
-        const existing = await prisma.creativeSession.findFirst({
-          where: { id: contextId, userId },
-          select: { id: true },
-        });
-
-        if (!existing) {
-          writeStreamEvent(reply, { event: 'error', error: 'context not found' });
-          return;
-        }
+      const context = await resolveAudioContext(userId, input);
+      if (!context) {
+        stream.write({ event: 'error', error: 'context not found' });
+        return reply;
       }
-
-      const context = await prisma.creativeSession.findFirst({
-        where: { id: contextId, userId },
-        select: {
-          configJson: true,
-          messages: {
-            orderBy: { createdAt: 'asc' },
-          },
-          generatedItems: {
-            orderBy: { createdAt: 'asc' },
-          },
-        },
+      const { contextId } = context;
+      const turn = await prepareStoryTurn({
+        userId,
+        contextId,
+        storedConfig: context.storedConfig,
+        incomingStyle: input.incomingStyle,
+        requestAiUpstream: input.aiUpstream,
       });
-      const currentConfig = normalizeSessionStoryConfig(context?.configJson);
-      const effectiveConfig = mergeSessionStoryConfig(currentConfig, { style: incomingStyle });
-      const userSettings = await prisma.user.findUnique({
-        where: { id: userId },
-        select: { aiUpstreamJson: true },
-      });
+      const generationConfig = await buildContinuationConfig(turn, input.photoMessageIds);
 
-      if (incomingStyle && incomingStyle !== currentConfig.style) {
-        await prisma.creativeSession.update({
-          where: { id: contextId },
-          data: {
-            configJson: effectiveConfig,
-          },
-        });
-      }
-
-      const transcription = await transcribeAudio(savedPath);
+      const { message, transcription } = await transcribeAndSaveAudioMessage(fastify, contextId, input.role, saved);
+      pendingUploadPath = null;
       const transcript = transcription.transcript;
 
-      const message = await prisma.message.create({
-        data: {
-          contextId,
-          role,
-          type: 'audio',
-          mediaUrl: finalPath,
-          transcript,
-        },
-      });
-      await commitMessageUpload(fastify, message.id, saved);
-      pendingUploadPath = null;
-
-      writeStreamEvent(reply, {
+      stream.write({
         event: 'transcript',
         data: {
           contextId,
@@ -467,7 +345,7 @@ const mediaRoute: FastifyPluginAsync = async (fastify) => {
       });
 
       if (!transcript) {
-        writeStreamEvent(reply, {
+        stream.write({
           event: 'done',
           data: {
             contextId,
@@ -478,86 +356,41 @@ const mediaRoute: FastifyPluginAsync = async (fastify) => {
             transcript,
             transcriptionStatus: transcription.status,
             transcriptionProvider: transcription.provider,
-            config: effectiveConfig,
+            config: turn.effectiveConfig,
           },
         });
-        return;
+        return reply;
       }
 
-      const streamedEvents: StoryStreamEvent[] = [];
-      const baseGenerationConfig = mergeSessionStoryConfig(effectiveConfig, {
-        contextTurns: buildSessionContextTurns(context?.messages ?? [], context?.generatedItems ?? []),
-            referenceImages: (context?.messages ?? [])
-              .filter((item) => photoMessageIds.includes(item.id) && item.type === 'image' && item.mediaUrl)
-              .map((item) => ({ path: item.mediaUrl as string, mimeType: item.rawText || undefined })),
-      });
-      const generationConfig = withRuntimeAiUpstream(
-        userSettings?.aiUpstreamJson ? { ...baseGenerationConfig, aiUpstream: toRuntimeAiUpstream(userSettings.aiUpstreamJson) } : baseGenerationConfig,
-        body?.aiUpstream,
-      );
-      const result = await streamStoryFromIdeaWithProvider(transcript, generationConfig, (event) => {
-        streamedEvents.push(event);
-        writeStreamEvent(reply, { event: 'story', data: event });
-      });
-
-      const generation = result || await generateStoryFromIdeaDetailed(transcript, generationConfig);
-      const story = generation.story;
-      const storyProvider = generation.provider;
-
-      const generated = await prisma.generatedItem.create({
-        data: {
-          contextId,
-          sourceMessageId: message.id,
-          title: story.title,
-          sparkSummary: story.sparkSummary,
-          seedCardJson: story.seedCard,
-          microStory: story.microStory,
-          parentQuestionsJson: story.parentQuestions,
-          universeHintsJson: story.universeHints,
-        },
-      });
-
-      await prisma.creativeSession.update({
-        where: { id: contextId },
-        data: {
-          title: story.title,
-          summary: story.sparkSummary,
-          configJson: effectiveConfig,
-        },
-      });
-
-      if (!result) {
-        writeStreamEvent(reply, { event: 'story', data: { type: 'title', text: story.title } });
-        writeStreamEvent(reply, { event: 'story', data: { type: 'summary', text: story.sparkSummary } });
-        for (const sentence of story.microStory.split(/(?<=[。！？!?])/).map((part) => part.trim()).filter(Boolean)) {
-          writeStreamEvent(reply, { event: 'story', data: { type: 'sentence', text: sentence } });
-        }
-        for (const question of story.parentQuestions) {
-          writeStreamEvent(reply, { event: 'story', data: { type: 'question', text: question } });
-        }
+      // 客户端已断开（含转写期间断开）：保留语音消息，但不再生成、不落库结果
+      const generation = await streamStoryTurn(transcript, generationConfig, stream);
+      if (!generation) {
+        fastify.log.info({ contextId, messageId: message.id }, 'client disconnected, story generation cancelled');
+        return reply;
       }
 
-      writeStreamEvent(reply, {
+      const generated = await saveStoryTurnResult(turn, message.id, generation.story);
+      stream.write({
         event: 'done',
         data: {
           contextId,
           messageId: message.id,
           generatedId: generated.id,
-          title: story.title,
+          title: generation.story.title,
           storyStatus: 'generated',
-          storyProvider,
+          storyProvider: generation.provider,
           transcript,
           transcriptionStatus: transcription.status,
           transcriptionProvider: transcription.provider,
-          config: effectiveConfig,
+          config: turn.effectiveConfig,
         },
       });
     } catch (error) {
       fastify.log.error(error, 'POST /media/upload-audio/stream failed');
-      writeStreamEvent(reply, { event: 'error', error: 'upload_audio_stream_failed' });
+      stream.write({ event: 'error', error: 'upload_audio_stream_failed' });
     } finally {
       rollbackPendingUpload(fastify, pendingUploadPath);
-      reply.raw.end();
+      stream.end();
     }
 
     return reply;

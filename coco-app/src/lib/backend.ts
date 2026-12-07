@@ -224,9 +224,9 @@ export type ParentInsightData = {
       interests: string[];
       strengths: string[];
       questions: string[];
+      /** 仅在 concernLevel 为 attention（自伤类高危表达）时非空 */
       attentionSignals: string[];
-      concernLevel: 'none' | 'watch' | 'attention';
-      possibleConcerns: string[];
+      concernLevel: 'none' | 'attention';
       conversationStarters: string[];
       summary: string;
     };

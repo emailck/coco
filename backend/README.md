@@ -313,7 +313,7 @@ npm run dev:stable
 并在日志里确认：
 
 ```text
-openai-story-generator upstream responded status=200
+llm-client upstream responded provider=openai status=200
 story-generator using openai provider
 ```
 
@@ -344,6 +344,9 @@ POST /media/upload-audio/stream
 大模型被要求按完整句子输出 `sentence`，移动端收到一句显示一句，并把这一句送去 `/media/tts` 排队播放。
 语音继续创作会先返回 `transcript` 事件，再继续返回同样的 `story`/`done` 事件；语音调整仍走非流式重写链路。
 如果上游流式失败，后端会回退到非流式生成并把完整结果拆句推给客户端。
+如果客户端在生成过程中断开（如孩子退出 App），后端会立即取消上游流式请求，不再尝试备用上游或非流式回退，也不写入 `GeneratedItem`；孩子本次的文字/语音消息仍会保留，下次续写时作为上下文带入。
+
+续写时只加载最近 10 条消息和最近 10 条生成结果作为上下文（`SESSION_CONTEXT_MAX_TURNS`），依赖 `Message`/`GeneratedItem` 的 `(contextId, createdAt)` 索引；`photoMessageIds` 指定的照片按 id 单独查询，不受这个窗口限制。
 
 ### 照片辅助故事生成
 

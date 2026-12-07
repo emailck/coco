@@ -1,33 +1,5 @@
 import type { StoryAiUpstreamConfig } from './session-config';
-import { normalizeStoryAiUpstream } from './session-config';
-
-
-function customAiUpstreamsAllowed() {
-  return process.env.NODE_ENV !== 'production' || process.env.ALLOW_CUSTOM_AI_UPSTREAMS === 'true';
-}
-
-function isUnsafeHostname(hostname: string) {
-  const normalized = hostname.toLowerCase();
-  if (['localhost', '0.0.0.0', '127.0.0.1', '::1'].includes(normalized)) return true;
-  if (normalized.endsWith('.local')) return true;
-  if (/^127\./.test(normalized)) return true;
-  if (/^10\./.test(normalized)) return true;
-  if (/^192\.168\./.test(normalized)) return true;
-  if (/^169\.254\./.test(normalized)) return true;
-  const private172 = normalized.match(/^172\.(\d+)\./);
-  return private172 ? Number(private172[1]) >= 16 && Number(private172[1]) <= 31 : false;
-}
-
-function sanitizeAiBaseUrl(value: string) {
-  try {
-    const url = new URL(value.trim().replace(/\/+$/, ''));
-    if (url.protocol !== 'https:') return undefined;
-    if (isUnsafeHostname(url.hostname)) return undefined;
-    return url.toString().replace(/\/+$/, '');
-  } catch {
-    return undefined;
-  }
-}
+import { customAiUpstreamsAllowed, normalizeStoryAiUpstream, sanitizeAiBaseUrl } from './session-config';
 
 export type StoredAiUpstreamPreference = {
   provider: 'default' | 'openai' | 'anthropic';

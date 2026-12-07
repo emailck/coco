@@ -63,6 +63,8 @@ model Message {
 
   context         CreativeSession @relation(fields: [contextId], references: [id], onDelete: Cascade)
   generatedItems  GeneratedItem[]
+
+  @@index([contextId, createdAt])
 }
 
 model GeneratedItem {
@@ -80,6 +82,8 @@ model GeneratedItem {
   context       CreativeSession      @relation(fields: [contextId], references: [id], onDelete: Cascade)
   sourceMessage Message?              @relation(fields: [sourceMessageId], references: [id], onDelete: SetNull)
   likes         GeneratedItemLike[]
+
+  @@index([contextId, createdAt])
 }
 
 model GeneratedItemLike {

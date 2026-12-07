@@ -16,6 +16,8 @@
 - Photo-assisted story creation uses `expo-image-picker` to upload an image first, then passes the returned image message id with the next text or voice continuation so backend vision can combine the photo and child input.
 - AI upstream settings in the mobile settings UI are backend account settings, not local-only preferences; choosing OpenAI/Anthropic with blank URL/key/model must leave backend defaults in effect.
 - Story segment “点心” likes are backend account state: chat cards toggle `/generated-items/:id/like`, and the “我的点心” drawer entry reads `/likes`.
+- `App.tsx` only assembles: screen/drawer/banner state plus wiring. Business state lives in `src/hooks/` (`useAuthSession`, `useContexts`, `useAccountSettings`, `useStoryPlayback`, `useStoryCreation`, `useLikedItems`, `useParentInsights`); header and drawer live in `src/components/app-shell.tsx`. Add new feature state as a hook, not inline in `App.tsx`.
+- Session reset is forwarded through a late-bound ref in `App.tsx` (`sessionResetRef`) because `useAuthSession` must exist before the hooks that consume `authorizedJson`; new hooks with per-user state must expose a reset and be added there.
 
 ## Work Guidance
 - Fastest JS/UI loop: `npm run start:lan` for Expo Go when native modules permit.

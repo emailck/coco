@@ -3,16 +3,23 @@ import { FastifyPluginAsync } from 'fastify';
 import { prisma } from '../../lib/db';
 import { logError, logInfo } from '../../lib/logger';
 import { toRuntimeAiUpstream } from '../../services/ai-upstream-settings';
+import { completeLlmText, extractJsonObject, resolveLlmUpstream, type LlmProvider } from '../../services/llm-client';
+import type { StoryAiUpstreamConfig } from '../../services/session-config';
 
-type ConcernLevel = 'none' | 'watch' | 'attention';
+/**
+ * 产品边界：家长端是"理解孩子"的窗口，不是心理分析或监控工具。
+ * 怪物、害怕、打斗、死亡/消失等是儿童创作和好奇心的正常内容，不作为问题信号；
+ * 只有自伤/自杀类高危表达才提醒家长（attention）。
+ */
+type ConcernLevel = 'none' | 'attention';
 
 type ParentInsight = {
   interests: string[];
   strengths: string[];
   questions: string[];
+  /** 仅在 concernLevel 为 attention 时非空 */
   attentionSignals: string[];
   concernLevel: ConcernLevel;
-  possibleConcerns: string[];
   conversationStarters: string[];
   summary: string;
 };
@@ -31,6 +38,8 @@ type InsightCandidateText = {
   parentQuestions: string[];
   tags: string[];
 };
+
+const INSIGHT_SYSTEM_INSTRUCTION = 'You help parents understand and connect with their child through the child\'s creative records. Write Simplified Chinese. Be warm, non-diagnostic and practical; never label the child or treat imaginative themes (monsters, fear, fights, death) as problems. Only flag explicit self-harm or suicide-related expressions. Return valid JSON only.';
 
 const MAX_SESSIONS = 30;
 const MAX_RECENT_SESSIONS = 8;
@@ -79,43 +88,14 @@ function inferInterests(text: InsightCandidateText) {
   return unique([...fromTags, ...fromWords], 8);
 }
 
-function inferPossibleConcerns(childInputs: string[]) {
-  const joined = childInputs.join('。');
-  const concerns: string[] = [];
-  if (/害怕|恐怖|噩梦|怪物|鬼|吓/.test(joined)) concerns.push('出现过害怕、怪物或噩梦相关表达，可用温和追问确认是在创作设定还是现实担心。');
-  if (/死|死亡|消失|永远|不见/.test(joined)) concerns.push('出现过关于消失、死亡或永远分离的问题，适合用稳定、诚实且不吓人的方式陪孩子聊。');
-  if (/没人|孤单|孤独|不要我|不喜欢我/.test(joined)) concerns.push('出现过孤单或被拒绝的词，建议多观察是否只是故事冲突，或在生活中也反复出现。');
-  if (/打|杀|坏蛋|爆炸|流血/.test(joined)) concerns.push('有较强冲突或战斗想象，先理解其冒险表达，再引导角色如何保护自己和别人。');
-  return concerns.length ? concerns : ['暂未看到需要立即担心的明显信号；更适合把这些记录当作理解兴趣和表达方式的窗口。'];
-}
+const SELF_HARM_PATTERN = /不想活|自杀|伤害自己|杀了自己|死了算了|想死/;
+const SELF_HARM_SIGNAL = '出现过自我伤害或不想继续生活相关表达，需要家长重点关注，并结合现实状态及时陪伴和求助。';
 
-function inferAttentionSignals(childInputs: string[]) {
-  const joined = childInputs.join('。');
-  const signals: string[] = [];
-  let concernLevel: ConcernLevel = 'none';
-
-  if (/不想活|自杀|伤害自己|杀了自己|死了算了|想死/.test(joined)) {
-    signals.push('出现过自我伤害或不想继续生活相关表达，需要家长重点关注，并结合现实状态及时陪伴和求助。');
-    concernLevel = 'attention';
-  }
-  if (/没人喜欢我|没有人喜欢我|不要我|讨厌我|孤单|孤独|没人陪/.test(joined)) {
-    signals.push('出现过孤单、被拒绝或“没人喜欢我”一类表达，建议观察是否在日常生活中反复出现。');
-    if (concernLevel !== 'attention') concernLevel = 'watch';
-  }
-  if (/害怕|恐怖|噩梦|睡不着|怪物|鬼|吓/.test(joined)) {
-    signals.push('出现过害怕、噩梦或睡不着相关表达，适合确认这是故事设定还是现实里的持续担心。');
-    if (concernLevel !== 'attention') concernLevel = 'watch';
-  }
-  if (/流血|杀|打死|爆炸|伤口|受伤/.test(joined)) {
-    signals.push('出现过较强冲突、伤害或战斗画面，可以温和引导孩子讨论安全边界和保护方式。');
-    if (concernLevel !== 'attention') concernLevel = 'watch';
-  }
-
-  return { concernLevel, attentionSignals: unique(signals, 5) };
-}
-
-function normalizeConcernLevel(value: unknown, fallback: ConcernLevel): ConcernLevel {
-  return value === 'none' || value === 'watch' || value === 'attention' ? value : fallback;
+/** 只识别自伤/自杀类高危表达；其余创作内容一律不视为信号 */
+function inferAttentionSignals(childInputs: string[]): { concernLevel: ConcernLevel; attentionSignals: string[] } {
+  return SELF_HARM_PATTERN.test(childInputs.join('。'))
+    ? { concernLevel: 'attention', attentionSignals: [SELF_HARM_SIGNAL] }
+    : { concernLevel: 'none', attentionSignals: [] };
 }
 
 function normalizeProvider(value: string): ParentInsightProvider {
@@ -142,19 +122,9 @@ function buildHeuristicInsight(text: InsightCandidateText, childName: string, se
     questions: recentQuestions.length ? recentQuestions : ['最近记录里暂时没有明显疑问句，可以继续留意孩子主动问的问题。'],
     attentionSignals: attention.attentionSignals,
     concernLevel: attention.concernLevel,
-    possibleConcerns: inferPossibleConcerns(text.childInputs),
     conversationStarters: starters,
     summary: `${childName} 最近共有 ${sessionCount} 条创作线。当前更适合把家长端当作“理解孩子”的窗口：看见孩子问什么、反复创造什么，再用轻柔问题接住，而不是下结论。`,
   };
-}
-
-function extractJsonObject(raw: string) {
-  const trimmed = raw.trim();
-  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i)?.[1]?.trim();
-  const candidate = fenced || trimmed;
-  const start = candidate.indexOf('{');
-  const end = candidate.lastIndexOf('}');
-  return start >= 0 && end > start ? candidate.slice(start, end + 1) : candidate;
 }
 
 function sanitizeInsight(value: unknown, fallback: ParentInsight): ParentInsight {
@@ -162,105 +132,60 @@ function sanitizeInsight(value: unknown, fallback: ParentInsight): ParentInsight
   const interests = unique(asStringArray(input.interests), 8);
   const strengths = unique(asStringArray(input.strengths), 6);
   const questions = unique(asStringArray(input.questions), 6);
-  const attentionSignals = unique(asStringArray(input.attentionSignals), 5);
-  const possibleConcerns = unique(asStringArray(input.possibleConcerns), 5);
   const conversationStarters = unique(asStringArray(input.conversationStarters), 6);
+
+  // 关键词规则命中自伤表达时强制 attention，模型输出无法将其降级；
+  // 旧报告里的 watch 等级及其信号一律视为 none 丢弃。
+  const concernLevel: ConcernLevel = fallback.concernLevel === 'attention' || input.concernLevel === 'attention' ? 'attention' : 'none';
+  const attentionSignals = concernLevel === 'attention'
+    ? unique([...fallback.attentionSignals, ...asStringArray(input.attentionSignals)], 5)
+    : [];
+
   return {
     interests: interests.length ? interests : fallback.interests,
     strengths: strengths.length ? strengths : fallback.strengths,
     questions: questions.length ? questions : fallback.questions,
-    attentionSignals: attentionSignals.length ? attentionSignals : fallback.attentionSignals,
-    concernLevel: normalizeConcernLevel(input.concernLevel, fallback.concernLevel),
-    possibleConcerns: possibleConcerns.length ? possibleConcerns : fallback.possibleConcerns,
+    attentionSignals,
+    concernLevel,
     conversationStarters: conversationStarters.length ? conversationStarters : fallback.conversationStarters,
     summary: typeof input.summary === 'string' && input.summary.trim() ? input.summary.trim() : fallback.summary,
   };
 }
 
-async function callOpenAIInsight(prompt: string, aiUpstreamJson: unknown) {
-  const runtime = aiUpstreamJson ? toRuntimeAiUpstream(aiUpstreamJson) : undefined;
-  const upstream = runtime?.provider === 'openai' ? runtime : undefined;
-  const baseUrl = upstream?.baseUrl || process.env.OPENAI_BASE_URL;
-  const apiKey = upstream?.apiKey || process.env.OPENAI_API_KEY;
-  const model = upstream?.model || process.env.OPENAI_MODEL || 'gpt-5.4';
-  if (!baseUrl || !apiKey) return null;
+/** 请求一次模型洞察；上游未配置、调用失败或输出不是合法 JSON 时返回 null */
+async function requestModelInsight(provider: LlmProvider, prompt: string, aiUpstream: StoryAiUpstreamConfig | undefined) {
+  const upstream = resolveLlmUpstream(provider, aiUpstream);
+  if (!upstream) return null;
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), Number(process.env.OPENAI_TIMEOUT_MS || 60000));
+  const text = await completeLlmText(upstream, {
+    system: INSIGHT_SYSTEM_INSTRUCTION,
+    prompt,
+    temperature: 0.4,
+    maxTokens: 1600,
+    jsonMode: true,
+  });
+  if (!text) return null;
+
   try {
-    const res = await fetch(`${baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: 'system', content: 'You analyze child creativity records for parents. Write Simplified Chinese. Be warm, non-diagnostic, practical, and alert to unusual concern signals without labeling the child. Return JSON only.' },
-          { role: 'user', content: prompt },
-        ],
-        temperature: 0.4,
-        response_format: { type: 'json_object' },
-      }),
-      signal: controller.signal,
-    });
-    if (!res.ok) return null;
-    const data = await res.json() as { choices?: Array<{ message?: { content?: string } }> };
-    const content = data.choices?.[0]?.message?.content;
-    return content ? JSON.parse(extractJsonObject(content)) : null;
+    return JSON.parse(extractJsonObject(text)) as unknown;
   } catch (error) {
-    logError('parent-insights', 'openai insight failed', error);
+    logError('parent-insights', 'insight payload is not valid JSON', { provider, error });
     return null;
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
-async function callAnthropicInsight(prompt: string, aiUpstreamJson: unknown) {
-  const runtime = aiUpstreamJson ? toRuntimeAiUpstream(aiUpstreamJson) : undefined;
-  const upstream = runtime?.provider === 'anthropic' ? runtime : undefined;
-  const apiKey = upstream?.apiKey || process.env.ANTHROPIC_API_KEY || process.env.CLAUDE_API_KEY;
-  const baseUrl = (upstream?.baseUrl || process.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com').replace(/\/+$/, '');
-  const model = upstream?.model || process.env.ANTHROPIC_MODEL || 'claude-sonnet-4-6';
-  if (!apiKey) return null;
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), Number(process.env.ANTHROPIC_TIMEOUT_MS || process.env.OPENAI_TIMEOUT_MS || 60000));
-  try {
-    const url = baseUrl.endsWith('/v1') ? `${baseUrl}/messages` : `${baseUrl}/v1/messages`;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': process.env.ANTHROPIC_VERSION || '2023-06-01' },
-      body: JSON.stringify({
-        model,
-        max_tokens: 1600,
-        temperature: 0.4,
-        system: 'You analyze child creativity records for parents. Write Simplified Chinese. Be warm, non-diagnostic, practical, and alert to unusual concern signals without labeling the child. Return valid JSON only.',
-        messages: [{ role: 'user', content: prompt }],
-      }),
-      signal: controller.signal,
-    });
-    if (!res.ok) return null;
-    const data = await res.json() as { content?: Array<{ type?: string; text?: string }> };
-    const content = data.content?.map((part) => part.type === 'text' ? part.text || '' : '').join('').trim();
-    return content ? JSON.parse(extractJsonObject(content)) : null;
-  } catch (error) {
-    logError('parent-insights', 'anthropic insight failed', error);
-    return null;
-  } finally {
-    clearTimeout(timeout);
   }
 }
 
 function buildInsightPrompt(childName: string, text: InsightCandidateText, stats: Record<string, unknown>) {
-  return `请根据下面的孩子创作记录，帮助家长理解孩子最近在关注什么。请谨慎：不要做医学、心理诊断，不要给孩子贴标签；把“可能存在的问题”和“不正常/异常信号”写成可观察、可温和追问的线索。若出现反复恐惧、被拒绝感、自我伤害、极端暴力、长期睡眠困扰等高关注表达，需要明确提醒家长重点关注；没有明显信号时请返回空数组和 none。
+  return `请根据下面的孩子创作记录，帮助家长理解孩子最近在关注什么、喜欢创造什么，以及可以怎样自然地接话。不要做医学、心理诊断，不要给孩子贴标签，不要把记录写成问题清单。
+怪物、鬼、害怕、黑暗、噩梦、打斗、坏蛋、爆炸、死亡、消失、孤单等都是儿童创作和好奇心的正常内容，不要当作问题或信号。
+唯一例外：只有孩子原话中明确出现自我伤害、自杀、不想活等高危表达时，才把 concernLevel 设为 attention，并在 attentionSignals 中简要说明；其他情况一律返回 none 和空数组。
 
 请严格返回 JSON：
 {
   "interests": ["兴趣主题"],
   "strengths": ["表达或创作优势"],
   "questions": ["孩子问过或反复靠近的问题"],
-  "attentionSignals": ["需要家长关注的异常/不寻常表达信号；没有则返回空数组"],
-  "concernLevel": "none | watch | attention",
-  "possibleConcerns": ["可能需要家长温和留意的线索"],
+  "attentionSignals": ["仅限自伤/自杀类高危表达；没有则返回空数组"],
+  "concernLevel": "none | attention",
   "conversationStarters": ["家长可以怎么问"],
   "summary": "一段给家长的总览"
 }
@@ -276,14 +201,14 @@ function buildInsightPrompt(childName: string, text: InsightCandidateText, stats
 async function generateParentInsight(childName: string, text: InsightCandidateText, stats: Record<string, unknown>, aiUpstreamJson: unknown): Promise<ParentInsightAnalysis> {
   const fallback = buildHeuristicInsight(text, childName, Number(stats.sessionCount || 0));
   const prompt = buildInsightPrompt(childName, text, stats);
-  const preferred = aiUpstreamJson ? toRuntimeAiUpstream(aiUpstreamJson)?.provider : null;
-  const order: Array<'openai' | 'anthropic'> = preferred === 'anthropic' ? ['anthropic', 'openai'] : ['openai', 'anthropic'];
+  const aiUpstream = aiUpstreamJson ? toRuntimeAiUpstream(aiUpstreamJson) : undefined;
+  const order: LlmProvider[] = aiUpstream?.provider === 'anthropic' ? ['anthropic', 'openai'] : ['openai', 'anthropic'];
 
   for (const provider of order) {
-    const raw = provider === 'openai' ? await callOpenAIInsight(prompt, aiUpstreamJson) : await callAnthropicInsight(prompt, aiUpstreamJson);
+    const raw = await requestModelInsight(provider, prompt, aiUpstream);
     if (raw) {
       logInfo('parent-insights', `using ${provider} insight provider`);
-      return { provider: provider as ParentInsightProvider, insight: sanitizeInsight(raw, fallback) };
+      return { provider, insight: sanitizeInsight(raw, fallback) };
     }
   }
 

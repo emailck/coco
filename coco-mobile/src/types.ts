@@ -114,6 +114,18 @@ export type AuthResult = {
 
 export type BannerTone = 'info' | 'success' | 'warning' | 'error';
 export type BannerState = { tone: BannerTone; message: string } | null;
+export type SetBanner = (value: BannerState) => void;
+
+/** useAuthSession 提供的带鉴权请求；401 时会自动刷新 token 或重置会话 */
+export type AuthorizedJson = <T>(pathname: string, init?: RequestInit) => Promise<T>;
+
+export type TtsStatus = 'idle' | 'loading' | 'ready' | 'error';
+
+/** 已选照片；上传成功后才有 messageId / contextId */
+export type SelectedPhoto = { uri: string; messageId?: string; contextId?: string; mimeType?: string };
+/** 已发送、等待结果返回期间在聊天区展示的孩子输入 */
+export type PendingThought = { text: string; startedAt: number };
+export type PendingVoice = { uri: string; startedAt: number; intent: AudioIntent };
 
 export type ParentInsightData = {
   child: { name: string; childCount: number };
@@ -134,7 +146,9 @@ export type ParentInsightData = {
       interests: string[];
       strengths: string[];
       questions: string[];
-      possibleConcerns: string[];
+      /** 仅在 concernLevel 为 attention（自伤类高危表达）时非空 */
+      attentionSignals: string[];
+      concernLevel: 'none' | 'attention';
       conversationStarters: string[];
       summary: string;
     };

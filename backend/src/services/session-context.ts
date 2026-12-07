@@ -36,12 +36,15 @@ export function formatSessionContextTurns(turns?: SessionStoryContextTurn[]) {
   return turns.map((turn, index) => `${index + 1}. ${roleLabel(turn.role)}：${turn.text}`).join('\n');
 }
 
+/** 续写时带入模型的历史轮数上限；数据库查询也按此限量，避免长会话全量加载 */
+export const SESSION_CONTEXT_MAX_TURNS = 10;
+
 export function buildSessionContextTurns(
   messages: MessageLike[],
   generatedItems: GeneratedItemLike[],
   options: { maxTurns?: number; maxTextLength?: number } = {},
 ): SessionStoryContextTurn[] {
-  const maxTurns = options.maxTurns ?? 10;
+  const maxTurns = options.maxTurns ?? SESSION_CONTEXT_MAX_TURNS;
   const maxTextLength = options.maxTextLength ?? 360;
   const turns = [
     ...messages.map((message) => ({

@@ -1,21 +1,12 @@
 import { FastifyPluginAsync } from 'fastify';
 import { prisma } from '../../lib/db';
+import { pickPhotoMessageIds, pickStyle } from '../../lib/request-fields';
 import { generateStoryFromIdeaDetailed } from '../../services/story-generator';
-import { normalizeSessionStoryConfig, mergeSessionStoryConfig, withRuntimeAiUpstream } from '../../services/session-config';
+import { normalizeSessionStoryConfig, mergeSessionStoryConfig } from '../../services/session-config';
 import { tryParseSlashCommand } from '../../services/slash-commands';
-import { toRuntimeAiUpstream } from '../../services/ai-upstream-settings';
 import { normalizeStoredStoryPreference } from '../../services/story-preference-settings';
 import { buildSessionContextTurns } from '../../services/session-context';
-
-function pickStyle(value: unknown) {
-  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
-}
-
-function pickPhotoMessageIds(value: unknown) {
-  return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === 'string' && Boolean(item.trim())).map((item) => item.trim()).slice(-3)
-    : [];
-}
+import { createAiUpstreamApplier } from '../../services/story-turn';
 
 const contextsRoute: FastifyPluginAsync = async (fastify) => {
   fastify.get('/contexts', { preHandler: fastify.requireAuth }, async (request, reply) => {
@@ -68,7 +59,6 @@ const contextsRoute: FastifyPluginAsync = async (fastify) => {
       }
 
       const initialConfig = mergeSessionStoryConfig(normalizeSessionStoryConfig(null), { ...storyPreference, style: style || storyPreference.style });
-      const runtimeConfig = withRuntimeAiUpstream(initialConfig, body?.aiUpstream);
       const command = tryParseSlashCommand(text, initialConfig);
       if (command) {
         const context = await prisma.creativeSession.create({
@@ -109,19 +99,16 @@ const contextsRoute: FastifyPluginAsync = async (fastify) => {
             },
           })
         : [];
-      const generationConfig = {
-        ...runtimeConfig,
-        referenceImages: referenceMessages
-          .filter((item) => item.mediaUrl)
-          .map((item) => ({ path: item.mediaUrl as string, mimeType: item.rawText || undefined })),
-        contextTurns: buildSessionContextTurns(referenceMessages, []),
-      };
+      const withAiUpstream = createAiUpstreamApplier(userSettings?.aiUpstreamJson, body?.aiUpstream);
       const generation = await generateStoryFromIdeaDetailed(
         text,
-        withRuntimeAiUpstream(
-          userSettings?.aiUpstreamJson ? { ...generationConfig, aiUpstream: toRuntimeAiUpstream(userSettings.aiUpstreamJson) } : generationConfig,
-          body?.aiUpstream,
-        ),
+        withAiUpstream({
+          ...initialConfig,
+          referenceImages: referenceMessages
+            .filter((item) => item.mediaUrl)
+            .map((item) => ({ path: item.mediaUrl as string, mimeType: item.rawText || undefined })),
+          contextTurns: buildSessionContextTurns(referenceMessages, []),
+        }),
       );
       const story = generation.story;
 

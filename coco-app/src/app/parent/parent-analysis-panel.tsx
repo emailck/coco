@@ -11,12 +11,6 @@ function providerLabel(provider: Analysis['provider']) {
   return 'OpenAI 分析';
 }
 
-function concernLabel(level: Analysis['insight']['concernLevel']) {
-  if (level === 'attention') return '建议重点关注';
-  if (level === 'watch') return '建议持续观察';
-  return '暂无明显异常信号';
-}
-
 function formatAnalysisTime(value?: string) {
   if (!value) return '';
   try {
@@ -122,7 +116,6 @@ export function ParentAnalysisPanel({ initialAnalysis }: { initialAnalysis: Pare
             <div className="flex flex-wrap items-center gap-2 text-sm text-[#777777]">
               <span>来源：{providerLabel(analysis.provider)}</span>
               {analysisTime ? <span>保存于：{analysisTime}</span> : null}
-              <span className="rounded-full bg-white px-3 py-1 text-[#555555]">{concernLabel(analysis.insight.concernLevel)}</span>
             </div>
             <div className="mt-3 space-y-3">
               {splitParagraphs(analysis.insight.summary).map((paragraph) => (
@@ -131,12 +124,15 @@ export function ParentAnalysisPanel({ initialAnalysis }: { initialAnalysis: Pare
             </div>
           </div>
 
+          {/* 只在出现自伤类高危表达时提醒，平时不展示任何"关注"区块 */}
+          {analysis.insight.concernLevel === 'attention' ? (
+            <Section title="需要重点关注" items={analysis.insight.attentionSignals} emptyText="" />
+          ) : null}
+
           <div className="grid gap-4 lg:grid-cols-2">
             <Section title="兴趣线索" items={analysis.insight.interests} emptyText="还需要更多记录来判断兴趣。" />
             <Section title="孩子问过的问题" items={analysis.insight.questions} emptyText="最近暂时没有明显问题句。" />
             <Section title="表达优势" items={analysis.insight.strengths} emptyText="继续积累几条创作后会更清楚。" />
-            <Section title="需要关注的信号" items={analysis.insight.attentionSignals} emptyText="暂未看到明显异常信号；可以继续温和观察。" />
-            <Section title="可能需要留意" items={analysis.insight.possibleConcerns} emptyText="暂未看到需要特别留意的线索。" />
           </div>
 
           <Section title="可以这样聊" items={analysis.insight.conversationStarters} emptyText="继续记录后会生成更贴近孩子的问题。" />

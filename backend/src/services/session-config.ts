@@ -18,8 +18,8 @@ export type StoryReferenceImage = {
   mimeType?: string;
 };
 
-
-function customAiUpstreamsAllowed() {
+/** 生产环境默认禁止账号/请求级自定义 AI 上游，需显式开启 ALLOW_CUSTOM_AI_UPSTREAMS */
+export function customAiUpstreamsAllowed() {
   return process.env.NODE_ENV !== 'production' || process.env.ALLOW_CUSTOM_AI_UPSTREAMS === 'true';
 }
 
@@ -35,7 +35,8 @@ function isUnsafeHostname(hostname: string) {
   return private172 ? Number(private172[1]) >= 16 && Number(private172[1]) <= 31 : false;
 }
 
-function sanitizeAiBaseUrl(value: string) {
+/** 自定义上游只接受 HTTPS 且非本机/内网地址，防止 SSRF；不合法时返回 undefined */
+export function sanitizeAiBaseUrl(value: string) {
   try {
     const url = new URL(value.trim().replace(/\/+$/, ''));
     if (url.protocol !== 'https:') return undefined;
