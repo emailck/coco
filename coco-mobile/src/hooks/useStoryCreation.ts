@@ -37,7 +37,7 @@ const DEFAULT_CHILD_NAME = '可可';
 
 type StoryPlayback = Pick<
   ReturnType<typeof useStoryPlayback>,
-  'synthesizeAndPlaySentence' | 'resetStreamingAudio' | 'attachStreamingAudio' | 'setPendingAutoplay'
+  'synthesizeAndPlaySentence' | 'resetStreamingAudio' | 'attachStreamingAudio' | 'setPendingAutoplay' | 'stopPlayback'
 >;
 
 type StreamEvent<T> = { event?: string; data?: T; error?: string };
@@ -105,6 +105,18 @@ export function useStoryCreation({
     }
   }
 
+  /**
+   * 流在生成完成（done 事件）之前中断：故事没有落库，占位卡片也会移除，
+   * 所以停掉排队中的逐句朗读并丢弃半截音频，避免"卡片没了还在念"。
+   * 若 done 已收到、只是后续刷新失败，故事已保存，不应打断朗读。
+   */
+  function abortIncompleteStream(streamCompleted: boolean) {
+    setStreamingGenerated(null);
+    if (streamCompleted) return;
+    playback.stopPlayback();
+    playback.resetStreamingAudio();
+  }
+
   // ───────────── 文字 ─────────────
 
   async function streamContinueText(targetContextId: string, text: string, style: string | null, photoMessageIds: string[] = []) {
@@ -141,7 +153,7 @@ export function useStoryCreation({
       await refreshAfterMutation(targetContextId, `已逐句输出，当前故事提供方：${doneProvider || 'unknown'}`, 'success');
     } catch (error) {
       // 失败时移除占位卡片，否则"正在生成…"会残留到下一次生成；错误交给调用方提示
-      setStreamingGenerated(null);
+      abortIncompleteStream(Boolean(doneGeneratedId));
       throw error;
     }
     setStreamingGenerated(null);
@@ -391,7 +403,7 @@ export function useStoryCreation({
     } catch (error) {
       // 保留录音，横幅上的主按钮可直接重试上传
       setPendingAudioRetry(payload);
-      setStreamingGenerated(null);
+      abortIncompleteStream(Boolean(donePayloadRef.current?.contextId));
       setBanner({
         tone: 'error',
         message: `语音流式处理失败：${errorMessage(error)}。当前录音已保留，可以直接重试上传。`,
